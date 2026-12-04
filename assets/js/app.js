@@ -248,11 +248,55 @@ function getUserWasteMenuPermission(menuKey) {
     return getDefaultWasteMenuPermissionForOfficer(menuKey);
 }
 
+function hasExplicitWasteRole(user) {
+    if (!user) return false;
+    const matched = findMatchedLocalWasteStaff(user);
+    if (matched) {
+        return String(matched.status || 'active').toLowerCase() === 'active';
+    }
+    if (user.waste_role) return true;
+    if (user.waste_permissions && typeof user.waste_permissions === 'object' && Object.keys(user.waste_permissions).length > 0) {
+        return true;
+    }
+    return false;
+}
+
+function getDepartmentFallbackHref(userDept) {
+    const d = String(userDept || '');
+    if (d.includes('คลัง')) return 'finance.html';
+    if (d.includes('สาธารณสุข')) return 'health.html';
+    if (d.includes('ช่าง')) return 'publicworks.html';
+    if (d.includes('การศึกษา')) return 'education.html';
+    if (d.includes('สำนักปลัด')) return 'secretary.html';
+    if (d.includes('สวัสดิการ')) return 'welfare.html';
+    if (d.includes('ยุทธศาสตร์')) return 'planning.html';
+    return 'index.html';
+}
+
+function canUserAccessWasteMenu(menuKey, user) {
+    if (!menuKey || !String(menuKey).startsWith('waste-')) return false;
+    const u = user || getSessionUser();
+    if (!u) return false;
+    const userRole = String(u.role || '').trim().toLowerCase();
+    if (userRole === 'super admin') return true;
+    const perm = getUserWasteMenuPermission(menuKey);
+    if (perm === 'none') return false;
+
+    const userDept = String(u.dept || '');
+    if (userDept.includes('คลัง')) return true;
+    if (hasExplicitWasteRole(u)) return true;
+
+    const navItem = NAV_ITEMS.find(i => i.key === menuKey);
+    return !!(navItem && deptMatchesNav(navItem.depts, userDept));
+}
+
 function getFirstAllowedWasteHref() {
+    const user = getSessionUser();
     const allowedWasteItem = NAV_ITEMS.find(i =>
-        String(i.key).startsWith('waste-') && getUserWasteMenuPermission(i.key) !== 'none'
+        String(i.key).startsWith('waste-') && canUserAccessWasteMenu(i.key, user)
     );
-    return allowedWasteItem ? allowedWasteItem.href : 'finance.html';
+    if (allowedWasteItem) return allowedWasteItem.href;
+    return getDepartmentFallbackHref(user ? user.dept : '');
 }
 
 function deptMatchesNav(navDepts, userDept) {
@@ -292,23 +336,21 @@ function buildSidebar(activeKey) {
 
     const userRole = (user.role || '').toLowerCase();
     const userDept = user.dept || '';
-    const isPublicHealthUser = String(userDept).includes('สาธารณสุข');
+    const isFinanceOrSuperAdmin = userRole === 'super admin' || String(userDept).includes('คลัง');
+    const isNonFinanceWasteUser = !isFinanceOrSuperAdmin && hasExplicitWasteRole(user);
 
     const allowedChildWasteItems = NAV_ITEMS.filter(item =>
-        item.parent === 'waste-dashboard' &&
-        getUserWasteMenuPermission(item.key) !== 'none' &&
-        (userRole === 'super admin' || deptMatchesNav(item.depts, userDept))
+        item.parent === 'waste-dashboard' && canUserAccessWasteMenu(item.key, user)
     );
-    const wasteDashPerm = getUserWasteMenuPermission('waste-dashboard');
-    const keepWasteParentFolder = wasteDashPerm === 'none' && allowedChildWasteItems.length > 0 && !isPublicHealthUser;
+    const canAccessWasteDash = canUserAccessWasteMenu('waste-dashboard', user);
+    const keepWasteParentFolder = !canAccessWasteDash && allowedChildWasteItems.length > 0 && (isFinanceOrSuperAdmin || isNonFinanceWasteUser);
 
     const filteredNav = NAV_ITEMS.filter(item => {
         if (String(item.key).startsWith('waste-')) {
             if (item.key === 'waste-dashboard' && keepWasteParentFolder) {
-                return userRole === 'super admin' || deptMatchesNav(item.depts, userDept);
+                return true;
             }
-            const perm = getUserWasteMenuPermission(item.key);
-            if (perm === 'none') return false;
+            return canUserAccessWasteMenu(item.key, user);
         }
         if (userRole === 'super admin') return true;
         return deptMatchesNav(item.depts, userDept);
@@ -337,11 +379,18 @@ function buildSidebar(activeKey) {
                 // Determine level based on parent
                 let level = 1;
                 let currentParent = item.parent;
-                // สำหรับเจ้าหน้าที่กองสาธารณสุข ให้แสดงเมนู "คำขอขึ้นทะเบียน" (ขยะ) ระดับ 1 เสมอเพื่อให้เข้าถึงได้ทันที
-                if (isPublicHealthUser && item.key === 'waste-register-request') {
+
+                // สำหรับผู้ใช้นอกกองคลัง (เช่น กองสาธารณสุขฯ) ที่มีสิทธิ์ในระบบค่าธรรมเนียมขยะ:
+                // แสดงหมวด "ค่าธรรมเนียมขยะ" เป็นระดับ 1 และเมนูย่อยที่มีสิทธิ์เป็นระดับ 2 (เปิดแสดงทันทีทุกหน้า)
+                if (isNonFinanceWasteUser && String(item.key).startsWith('waste-')) {
+                    level = item.key === 'waste-dashboard' ? 1 : 2;
+                    currentParent = null;
+                } else if (!isFinanceOrSuperAdmin && !isNonFinanceWasteUser && String(userDept).includes('สาธารณสุข') && item.key === 'waste-register-request') {
+                    // กรณีกองสาธารณสุขที่ไม่ได้กำหนดสิทธิ์เฉพาะใน waste_staff ให้แสดงเฉพาะเมนูคำขอขึ้นทะเบียนระดับ 1
                     level = 1;
                     currentParent = null;
                 }
+
                 while (currentParent) {
                     level++;
                     const parentItem = NAV_ITEMS.find(i => i.key === currentParent);
@@ -407,7 +456,7 @@ function buildSidebar(activeKey) {
     const roleEl = document.getElementById('sidebar-role-label');
     if (roleEl) {
         const effRole = getEffectiveWasteRole(user);
-        roleEl.textContent = (String(userDept).includes('คลัง') || activeKey.startsWith('waste-'))
+        roleEl.textContent = (String(userDept).includes('คลัง') || hasExplicitWasteRole(user) || activeKey.startsWith('waste-'))
             ? effRole
             : (user.role || 'ผู้ดูแลระบบ');
     }
@@ -474,9 +523,9 @@ function buildNavbar(pageTitle) {
 
     // Back button logic for Waste pages
     const isWastePage = window.location.pathname.includes('waste-') && !window.location.pathname.includes('waste-dashboard.html');
-    const backTarget = getUserWasteMenuPermission('waste-dashboard') !== 'none' ? 'waste-dashboard.html' : 'finance.html';
+    const backTarget = canUserAccessWasteMenu('waste-dashboard', user) ? 'waste-dashboard.html' : getFirstAllowedWasteHref();
     const backBtnHtml = isWastePage ? `<button onclick="window.location.href='${backTarget}'" class="btn btn-sm btn-light ms-2 d-flex align-items-center gap-1 border border-secondary border-opacity-25" title="กลับหน้าหลักค่าขยะ"><i class="fa-solid fa-arrow-left"></i> <span class="d-none d-sm-inline">ย้อนกลับ</span></button>` : '';
-    const profileHref = getUserWasteMenuPermission('waste-staff') !== 'none' ? 'waste-staff.html' : '#';
+    const profileHref = canUserAccessWasteMenu('waste-staff', user) ? 'waste-staff.html' : '#';
 
     navbar.innerHTML = `
         <div class="d-flex align-items-center">
@@ -977,17 +1026,15 @@ document.addEventListener('DOMContentLoaded', function () {
         const userDept = user.dept || '';
 
         // ถ้าเป็นหน้าที่มีการจำกัดกอง (และไม่ใช่ Super Admin)
+        // ยกเว้นเมนูระบบค่าธรรมเนียมขยะ (waste-*) หากผู้ใช้งานได้รับสิทธิ์จาก waste_staff ให้ใช้การตรวจสิทธิ์รายเมนูแทน
         if (currentNavItem && userRole !== 'super admin') {
-            if (!deptMatchesNav(currentNavItem.depts, userDept)) {
+            const isWasteMenu = currentPageKey.startsWith('waste-') && currentPageKey !== 'waste-payment-portal';
+            const allowedViaWasteRole = isWasteMenu && canUserAccessWasteMenu(currentPageKey, user);
+            if (!allowedViaWasteRole && !deptMatchesNav(currentNavItem.depts, userDept)) {
                 alert('ขออภัย คุณไม่มีสิทธิ์เข้าใช้งานในส่วนงานนี้');
-                let fallback = 'index.html';
-                if (String(userDept).includes('คลัง')) fallback = 'finance.html';
-                else if (String(userDept).includes('ช่าง')) fallback = 'publicworks.html';
-                else if (String(userDept).includes('การศึกษา')) fallback = 'education.html';
-                else if (String(userDept).includes('สาธารณสุข')) fallback = 'waste-register-request.html';
-                else if (String(userDept).includes('สำนักปลัด')) fallback = 'secretary.html';
-                else if (String(userDept).includes('สวัสดิการ')) fallback = 'welfare.html';
-                else if (String(userDept).includes('ยุทธศาสตร์')) fallback = 'planning.html';
+                const fallback = (String(userDept).includes('สาธารณสุข') && hasExplicitWasteRole(user))
+                    ? getFirstAllowedWasteHref()
+                    : getDepartmentFallbackHref(userDept);
                 window.location.href = fallback;
                 return;
             }
@@ -996,7 +1043,7 @@ document.addEventListener('DOMContentLoaded', function () {
         // ตรวจสอบสิทธิ์รายเมนูของระบบค่าธรรมเนียมขยะ (Waste RBAC)
         if (currentPageKey.startsWith('waste-') && currentPageKey !== 'waste-payment-portal') {
             const perm = getUserWasteMenuPermission(currentPageKey);
-            if (perm === 'none') {
+            if (perm === 'none' || !canUserAccessWasteMenu(currentPageKey, user)) {
                 alert('ขออภัย บัญชีของคุณไม่ได้รับสิทธิ์ให้เข้าถึงเมนูนี้');
                 window.location.href = getFirstAllowedWasteHref();
                 return;
@@ -1008,10 +1055,7 @@ document.addEventListener('DOMContentLoaded', function () {
         // จำกัดการเข้าถึงหน้า Settings เฉพาะ Super Admin เท่านั้น
         if (currentPage === 'settings.html' && userRole !== 'super admin') {
             alert('เฉพาะผู้ดูแลระบบสูงสุด (Super Admin) เท่านั้นที่สามารถเข้าถึงการตั้งค่าได้');
-            let fallback = 'index.html';
-            if (String(userDept).includes('คลัง')) fallback = 'finance.html';
-            else if (String(userDept).includes('ช่าง')) fallback = 'publicworks.html';
-            window.location.href = fallback;
+            window.location.href = getDepartmentFallbackHref(userDept);
             return;
         }
     }
@@ -1044,8 +1088,8 @@ document.addEventListener('DOMContentLoaded', function () {
     initFadeIn();
     applyWasteLinksRBAC();
 
-    // ซิงค์สิทธิ์ล่าสุดจากฐานข้อมูลในพื้นหลังสำหรับหน้ากองคลัง/ระบบขยะ
-    if (user && !isLoginPage && (currentPageKey.startsWith('waste-') || currentPageKey === 'finance')) {
+    // ซิงค์สิทธิ์ล่าสุดจากฐานข้อมูลในพื้นหลังสำหรับหน้ากองคลัง/ระบบขยะ/กองสาธารณสุขฯ
+    if (user && !isLoginPage && (currentPageKey.startsWith('waste-') || currentPageKey === 'finance' || currentPageKey === 'health' || hasExplicitWasteRole(user))) {
         syncCurrentUserWastePermissionsFromDB(currentPageKey);
     }
 
