@@ -74,7 +74,7 @@
                             <div class="card-body">
                                 <div class="row g-2 mb-3">
                                     <div class="col-8">
-                                        <input type="text" class="form-control" id="walkInSearch" placeholder="ค้นหาชื่อ / บ้านเลขที่..." oninput="searchWalkIn()">
+                                        <input type="text" class="form-control" id="walkInSearch" placeholder="ค้นหารหัสลูกค้า / ชื่อ / บ้านเลขที่ / หมายเหตุ..." oninput="searchWalkIn()">
                                     </div>
                                     <div class="col-4">
                                         <select class="form-select" id="walkInSearchMoo" onchange="searchWalkIn()">
@@ -650,7 +650,7 @@ function addNewFiscalYear() {
 }
 
 function searchWalkIn() {
-    const q = document.getElementById('walkInSearch').value.toLowerCase();
+    const q = (document.getElementById('walkInSearch').value || '').trim().toLowerCase();
     const moo = document.getElementById('walkInSearchMoo').value;
     
     if (!q && !moo) { document.getElementById('searchResults').innerHTML = ''; return; }
@@ -659,7 +659,13 @@ function searchWalkIn() {
         if (c.status !== 'active') return false;
         
         let matchSearch = true;
-        if (q) matchSearch = c.name.toLowerCase().includes(q) || c.house_no.includes(q);
+        if (q) {
+            const idStr = String(c.id || '').toLowerCase();
+            const nameStr = String(c.name || '').toLowerCase();
+            const houseStr = String(c.house_no || '').toLowerCase();
+            const noteStr = String(c.note || '').toLowerCase();
+            matchSearch = idStr.includes(q) || nameStr.includes(q) || houseStr.includes(q) || noteStr.includes(q);
+        }
         
         let matchMoo = true;
         if (moo) matchMoo = String(c.moo) === String(moo);
@@ -667,10 +673,17 @@ function searchWalkIn() {
         return matchSearch && matchMoo;
     });
     
-    document.getElementById('searchResults').innerHTML = customers.slice(0,10).map(c => `
+    document.getElementById('searchResults').innerHTML = customers.slice(0, 20).map(c => `
         <div class="d-flex justify-content-between align-items-center p-3 border rounded-3 mb-2 hover-lift" style="cursor:pointer" onclick="selectCustomer('${c.id}')">
-            <div><div class="fw-semibold">${c.name}</div><div class="text-xs text-muted">${c.house_no} ม.${c.moo} • ${c.type}</div></div>
-            <div class="text-end"><div class="fw-bold text-primary">฿${formatMoney(c.fee)}/เดือน</div></div>
+            <div class="me-2">
+                <div class="d-flex align-items-center flex-wrap gap-1">
+                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace" style="font-size:0.7rem;">${c.id || '-'}</span>
+                    <span class="fw-semibold">${c.name || '-'}</span>
+                </div>
+                <div class="text-xs text-muted mt-1">${c.house_no || '-'} ม.${c.moo || '-'} • ${c.type || '-'}</div>
+                ${c.note ? `<div class="text-xs text-secondary mt-1"><i class="fa-regular fa-note-sticky me-1 text-warning"></i>${c.note}</div>` : ''}
+            </div>
+            <div class="text-end flex-shrink-0"><div class="fw-bold text-primary">฿${formatMoney(c.fee)}/เดือน</div></div>
         </div>
     `).join('') || '<div class="text-center text-muted py-3">ไม่พบลูกค้า</div>';
 }
@@ -797,8 +810,12 @@ function selectCustomer(id, year = null, skipRemoteSync = false) {
             <div class="d-flex gap-3">
                 <i class="fa-solid fa-user text-primary fa-lg mt-1"></i>
                 <div>
-                    <strong>${selectedCustomer.name}</strong><br>
-                    <span class="text-sm text-muted">${selectedCustomer.house_no} ม.${selectedCustomer.moo} • ${selectedCustomer.type} • ฿${formatMoney(selectedCustomer.fee)}/เดือน</span>
+                    <div class="d-flex align-items-center flex-wrap gap-2">
+                        <span class="badge bg-primary font-monospace" style="font-size:0.75rem;">${selectedCustomer.id || '-'}</span>
+                        <strong>${selectedCustomer.name || '-'}</strong>
+                    </div>
+                    <span class="text-sm text-muted">${selectedCustomer.house_no || '-'} ม.${selectedCustomer.moo || '-'} • ${selectedCustomer.type || '-'} • ฿${formatMoney(selectedCustomer.fee)}/เดือน</span>
+                    ${selectedCustomer.note ? `<div class="text-xs text-secondary mt-1"><i class="fa-regular fa-note-sticky me-1 text-warning"></i>หมายเหตุ: ${selectedCustomer.note}</div>` : ''}
                 </div>
             </div>
         </div>

@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ระบบชำระค่าธรรมเนียมขยะ (Waste Payment Portal) - GOOD GOV</title>
+    <title>PEDPAY (เป็ดเปย์) - ระบบชำระค่าธรรมเนียมขยะ เทศบาลเมืองบ้านเป็ด</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="assets/css/style.css">
@@ -39,6 +39,37 @@
             font-size: 1.4rem;
             flex-shrink: 0;
         }
+
+        /* ป้องกัน .action-card i (2.25rem, display:block) มาทำให้ไอคอนและปุ่มใน #heroPaymentBox ใหญ่ผิดปกติ */
+        #heroPaymentBox i {
+            display: inline-block;
+            font-size: inherit;
+            margin-bottom: 0;
+            line-height: 1;
+        }
+
+        #heroPaymentBox #heroPayMainBtn i {
+            font-size: 1.05rem;
+        }
+
+        .linked-house-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.3rem;
+            padding: 0.25rem 0.65rem;
+            font-size: 0.72rem;
+            font-weight: 600;
+            line-height: 1.25;
+            white-space: nowrap;
+            border-radius: 999px;
+            text-decoration: none;
+        }
+
+        .linked-house-btn i {
+            font-size: 0.72rem !important;
+            margin: 0 !important;
+        }
     </style>
     <link rel="stylesheet" href="assets/css/responsive.css">
 </head>
@@ -60,7 +91,7 @@
                     }
                 </script>
                 <div class="d-flex flex-column">
-                    <span class="d-none d-md-inline" style="font-size:0.95rem; line-height:1.2;">GOOD GOV</span>
+                    <span class="d-none d-md-inline" style="font-size:0.95rem; line-height:1.2;">PEDPAY (เป็ดเปย์)</span>
                     <span id="public-org-name" class="d-none d-md-inline text-muted fw-semibold" style="font-size:0.7rem; line-height:1;"></span>
                 </div>
             </a>
@@ -85,7 +116,7 @@
                             <ul class="dropdown-menu dropdown-menu-end shadow border-0 rounded-14">
                                 <li><a class="dropdown-item text-sm py-2" href="#" onclick="showUserProfile()"><i
                                             class="fa-solid fa-user me-2 text-muted"></i>ข้อมูลส่วนตัว</a></li>
-                                <li><a class="dropdown-item text-sm py-2" href="#"><i
+                                <li><a class="dropdown-item text-sm py-2" href="javascript:void(0)" onclick="openHousePaymentHistory()"><i
                                             class="fa-solid fa-receipt me-2 text-muted"></i>ประวัติการชำระเงิน</a></li>
                                 <li>
                                     <hr class="dropdown-divider">
@@ -136,26 +167,33 @@
                 <div class="col-lg-6">
                     <!-- Data Section inside Hero Card -->
                     <div class="bg-white p-4 rounded-4 shadow-sm border position-relative" style="border-top: 4px solid #10b981 !important;" id="heroPaymentBox">
-                        <div class="d-flex justify-content-between align-items-center mb-3">
-                            <span class="text-muted fw-semibold" id="heroDebtTitle">ยอดค้างชำระปีปัจจุบัน</span>
-                            <span class="badge bg-success-subtle text-success rounded-pill px-3 py-2" id="paymentStatusBadge">ไม่มีค้างชำระ</span>
-                        </div>
-                        
-                        <div class="text-center mb-4">
-                            <!-- Customer Address (Small, above amount) -->
-                            <div class="text-muted mb-2" style="font-size: 0.9rem;" id="heroCustomerAddress">
-                                <div class="spinner-border text-success spinner-border-sm" role="status" style="width: 1rem; height: 1rem;"></div> กำลังโหลด...
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                            <div>
+                                <span class="text-muted fw-semibold" id="heroDebtTitle">ยอดค้างชำระปีปัจจุบัน</span>
+                                <span class="badge bg-light text-secondary border ms-1 d-none" id="heroLinkedCountBadge" style="font-size:0.72rem;">0 บ้านเลขที่</span>
                             </div>
-                            
-                            <div class="fw-bold text-dark" style="font-size: 2.5rem;" id="heroDebtAmount">฿0.00</div>
-                            <div class="text-muted text-sm mt-1" id="heroDebtDetail">ชำระครบถ้วนแล้ว</div>
+                            <span class="badge bg-success-subtle text-success rounded-pill px-3 py-2" id="paymentStatusBadge">กำลังตรวจสอบ...</span>
                         </div>
 
-                        <a href="citizen-waste-payment.html" class="btn btn-primary w-100 py-3 rounded-pill fw-bold fs-6 shadow-sm mb-3 d-flex justify-content-center align-items-center" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); border: none; text-decoration: none;">
+                        <!-- Per-house Linked Debt Rows (แยกแถวชัดเจนตามบ้านเลขที่ที่เชื่อมโยง) -->
+                        <div id="heroLinkedDebtList" class="mb-3">
+                            <div class="text-center text-muted py-4">
+                                <div class="spinner-border text-success spinner-border-sm me-2" role="status"></div>
+                                <span class="text-sm">กำลังดึงยอดค้างชำระจากข้อมูลที่เชื่อมโยง...</span>
+                            </div>
+                        </div>
+
+                        <!-- Total Summary Bar (แสดงเมื่อเชื่อมโยง 2 บ้านเลขที่ขึ้นไป) -->
+                        <div id="heroLinkedTotalBar" class="d-none justify-content-between align-items-center px-3 py-2 rounded-3 mb-3" style="background:#f8fafc; border:1px dashed #cbd5e1;">
+                            <span class="text-sm fw-semibold text-dark" id="heroLinkedTotalLabel">รวมยอดค้างชำระทั้งหมด</span>
+                            <span class="fw-bold fs-5 text-danger" id="heroLinkedTotalAmount">฿0.00</span>
+                        </div>
+
+                        <a href="citizen-waste-payment.html" id="heroPayMainBtn" class="btn btn-primary w-100 py-3 rounded-pill fw-bold fs-6 shadow-sm mb-3 d-flex justify-content-center align-items-center" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); border: none; text-decoration: none;">
                             <i class="fa-solid fa-file-invoice-dollar me-2"></i>ชำระค่าขยะ
                         </a>
                         
-                        <div class="text-center bg-light p-3 rounded-3 mt-3">
+                        <div class="text-center bg-light p-3 rounded-3 mt-2">
                             <div class="text-sm text-muted mb-1">สถานะการชำระล่าสุด:</div>
                             <div class="fw-semibold text-success" id="heroLatestPaymentStatus">
                                 <div class="spinner-border text-success spinner-border-sm" role="status"></div> กำลังโหลด...
@@ -235,7 +273,7 @@
     <!-- Footer -->
     <footer class="py-4 mt-4" style="background:#1f2937; color:rgba(255,255,255,0.5);">
         <div class="container text-center text-sm">
-            <div class="fw-semibold text-white mb-1">เทศบาลตำบลตัวอย่างอัจฉริยะ</div>
+            <div class="fw-semibold text-white mb-1" id="footer-org-name">เทศบาลเมืองบ้านเป็ด</div>
             Smart Governance Municipality Platform &copy; 2026 · Powered by Supabase
         </div>
     </footer>
@@ -345,6 +383,74 @@
                         <!-- All requests will be loaded here -->
                         <div class="text-center text-muted py-5"><div class="spinner-border text-primary" role="status"></div></div>
                     </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Per-House Payment History Modal (ประวัติการชำระรายบ้านเลขที่ที่เชื่อมโยง) -->
+    <div class="modal fade" id="houseHistoryModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 rounded-14 shadow-lg">
+                <div class="modal-header border-0 pb-3" style="background:linear-gradient(135deg,#0f172a,#1e293b); border-radius:14px 14px 0 0;">
+                    <div class="text-white">
+                        <h5 class="modal-title fw-bold mb-1">
+                            <i class="fa-solid fa-clock-rotate-left text-success me-2"></i>ประวัติการชำระค่าธรรมเนียมขยะ
+                        </h5>
+                        <div class="text-xs opacity-75" id="houseHistorySubtitle">กำลังโหลดข้อมูล...</div>
+                    </div>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4 bg-light">
+                    <!-- Controls: Switch House (if multiple) & Switch Fiscal Year -->
+                    <div class="row g-2 align-items-center mb-3">
+                        <div class="col-md-7" id="houseHistorySwitchWrap" style="display:none;">
+                            <label class="form-label text-xs fw-semibold text-muted mb-1">เลือกบ้านเลขที่ที่เชื่อมโยง</label>
+                            <select class="form-select form-select-sm shadow-sm fw-semibold" id="houseHistoryCustomerSelect" onchange="onHouseHistoryFilterChange()"></select>
+                        </div>
+                        <div class="col-md-5" id="houseHistoryYearWrap">
+                            <label class="form-label text-xs fw-semibold text-muted mb-1">ปีงบประมาณ</label>
+                            <select class="form-select form-select-sm shadow-sm fw-semibold" id="houseHistoryYearSelect" onchange="onHouseHistoryFilterChange()"></select>
+                        </div>
+                    </div>
+
+                    <!-- Summary Strip -->
+                    <div class="bg-white rounded-3 p-3 border shadow-sm mb-3" id="houseHistorySummaryStrip">
+                        <div class="text-center text-muted py-2"><div class="spinner-border spinner-border-sm text-success"></div></div>
+                    </div>
+
+                    <!-- 12-Month Status Grid -->
+                    <div class="bg-white rounded-3 p-3 border shadow-sm mb-3">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <h6 class="fw-bold mb-0 text-dark" style="font-size:0.9rem;">
+                                <i class="fa-solid fa-calendar-check text-primary me-1"></i>สถานะรายเดือน (ต.ค. - ก.ย.)
+                            </h6>
+                            <div class="d-flex gap-2 flex-wrap" style="font-size:0.72rem;">
+                                <span class="text-success"><i class="fa-solid fa-circle-check me-1"></i>ชำระแล้ว</span>
+                                <span class="text-danger"><i class="fa-solid fa-circle-xmark me-1"></i>ค้างชำระ</span>
+                                <span class="text-warning"><i class="fa-solid fa-clock me-1"></i>รอตรวจสอบ</span>
+                                <span class="text-secondary"><i class="fa-solid fa-minus me-1"></i>ยกเว้น</span>
+                            </div>
+                        </div>
+                        <div class="row g-2" id="houseHistoryMonthGrid"></div>
+                    </div>
+
+                    <!-- Payment Transactions / Receipts List -->
+                    <div class="bg-white rounded-3 p-3 border shadow-sm">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h6 class="fw-bold mb-0 text-dark" style="font-size:0.9rem;">
+                                <i class="fa-solid fa-receipt text-success me-1"></i>รายการประวัติการชำระเงิน
+                            </h6>
+                            <span class="badge bg-light text-secondary border" id="houseHistoryTxCount">0 รายการ</span>
+                        </div>
+                        <div id="houseHistoryTxList"></div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 bg-white d-flex justify-content-between align-items-center">
+                    <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">ปิด</button>
+                    <a href="citizen-waste-payment.html" id="houseHistoryPayBtn" class="btn btn-success rounded-pill px-4 fw-bold shadow-sm">
+                        <i class="fa-solid fa-file-invoice-dollar me-1"></i>ชำระค่าขยะบ้านเลขที่นี้
+                    </a>
                 </div>
             </div>
         </div>
@@ -540,8 +646,10 @@
                 if (settings) {
                     const logoEl = document.getElementById('public-org-logo');
                     const nameEl = document.getElementById('public-org-name');
+                    const footerNameEl = document.getElementById('footer-org-name');
                     if (logoEl && settings.org_logo) logoEl.src = settings.org_logo;
                     if (nameEl && settings.org_name) nameEl.textContent = settings.org_name;
+                    if (footerNameEl && settings.org_name) footerNameEl.textContent = settings.org_name;
                     if (settings.org_subdistrict_name) window.orgSubdistrictName = settings.org_subdistrict_name;
                 }
             }, 100);
@@ -713,162 +821,779 @@
                 });
             }
 
-            // Update Latest Payment Status
+            // อัปเดตสถานะการชำระล่าสุด (หากยังไม่มีข้อมูลจากบ้านที่เชื่อมโยง)
             const latestStatusBody = document.getElementById('heroLatestPaymentStatus');
             const latestPayment = allRequests.find(req => req.type === 'waste');
-            
-            if (latestStatusBody && latestPayment) {
-                const latest = latestPayment.data;
-                const paidMonths = getThaiMonths(latest.paid_months);
-                latestStatusBody.innerHTML = `ชำระ ฿${Number(latest.amount || 0).toLocaleString('th-TH')} (รอบบิล ${paidMonths}) <i class="fa-solid fa-check-circle ms-1"></i>`;
-            } else if (latestStatusBody) {
-                latestStatusBody.innerHTML = `ยังไม่มีข้อมูลชำระเงิน`;
-            }
-            
-            // Try to load hero stats
-            if (typeof supabaseClient !== 'undefined' && supabaseClient !== null && session) {
-                try {
-                    const sHouseNo = session.houseNo ? session.houseNo.trim() : '';
-                    const sMoo = session.moo ? session.moo.trim() : '';
-                    const sSubdistrict = session.subdistrictName ? session.subdistrictName.trim() : '';
-                    const sName = session.firstName && session.lastName ? `${session.firstName} ${session.lastName}` : (session.fullName || session.lineName || '');
-                    
-                    let TARGET_SUBDISTRICT = window.orgSubdistrictName;
-                    if (!TARGET_SUBDISTRICT) {
-                        try {
-                            const { data } = await supabaseClient.from('waste_settings').select('org_subdistrict_name').limit(1).single();
-                            if (data && data.org_subdistrict_name) {
-                                TARGET_SUBDISTRICT = data.org_subdistrict_name;
-                                window.orgSubdistrictName = TARGET_SUBDISTRICT;
-                            }
-                        } catch (e) {}
-                    }
-                    if (!TARGET_SUBDISTRICT) {
-                        const localSet = localStorage.getItem('waste_settings');
-                        if (localSet) {
-                            try {
-                                const parsed = JSON.parse(localSet);
-                                if (parsed.org_subdistrict_name) TARGET_SUBDISTRICT = parsed.org_subdistrict_name;
-                            } catch(e) {}
-                        }
-                    }
-                    if (!TARGET_SUBDISTRICT) TARGET_SUBDISTRICT = 'บ้านเป็ด';
-                    
-                    const normalizedSubdistrict = sSubdistrict.replace(/^ต\.|^ตำบล/g, '').trim();
-                    const normalizedTarget = TARGET_SUBDISTRICT.replace(/^ต\.|^ตำบล/g, '').trim();
-
-                    if (normalizedSubdistrict && normalizedSubdistrict !== normalizedTarget) {
-                        // User is out of district
-                        document.getElementById('paymentStatusBadge').style.display = 'none';
-                        const heroTitle = document.getElementById('heroDebtTitle');
-                        if (heroTitle) heroTitle.innerText = "ข้อความแจ้งเตือน";
-                        
-                        const heroAddressEl = document.getElementById('heroCustomerAddress');
-                        
-                        const debtEl = document.getElementById('heroDebtAmount');
-                        debtEl.className = "fw-bold text-warning mt-2";
-                        debtEl.style.fontSize = "1.25rem";
-                        debtEl.style.lineHeight = "1.4";
-                        debtEl.innerText = `อยู่นอกเขตพื้นที่เทศบาลเมืองบ้านเป็ด`;
-                        
-                        if (heroAddressEl) heroAddressEl.style.display = 'none';
-                        
-                        document.getElementById('heroDebtDetail').innerHTML = `แต่สามารถชำระค่าธรรมเนียมขยะที่อยู่ในพื้นที่เทศบาลเมืองบ้านเป็ด<br>จากปุ่มด้านล่างนี้`;
-                        document.getElementById('heroPaymentBox').style.borderTop = "4px solid #f59e0b";
-                    } else if (sHouseNo || sName) {
-                        // Find customer
-                        let customer = null;
-                        
-                        // 1. Try Address Match
-                        if (sHouseNo && sMoo) {
-                            const { data: addressMatch } = await supabaseClient
-                                .from('waste_customers')
-                                .select('*')
-                                .eq('house_no', sHouseNo)
-                                .eq('moo', sMoo)
-                                .limit(1);
-                                
-                            if (addressMatch && addressMatch.length > 0) {
-                                customer = addressMatch[0];
-                            }
-                        }
-                        
-                        // 2. Fallback Name Match
-                        if (!customer && session.firstName && session.lastName) {
-                            const { data: nameMatch } = await supabaseClient
-                                .from('waste_customers')
-                                .select('*')
-                                .ilike('name', `%${session.firstName}%`)
-                                .ilike('name', `%${session.lastName}%`)
-                                .limit(1);
-                                
-                            if (nameMatch && nameMatch.length > 0) {
-                                customer = nameMatch[0];
-                            }
-                        }
-                        
-                        if (customer) {
-                            const heroAddressEl = document.getElementById('heroCustomerAddress');
-                            if (heroAddressEl) {
-                                const dispSub = normalizedTarget ? `ต.${normalizedTarget}` : (customer.subdistrict || '');
-                                heroAddressEl.innerHTML = `บ้านเลขที่ ${customer.house_no} หมู่ ${customer.moo || '-'} ${dispSub}`;
-                            }
-                            
-                            // Calculate debt for current fiscal year
-                            const now = new Date();
-                            const currentFiscalYear = String(now.getMonth() >= 9 ? now.getFullYear() + 543 + 1 : now.getFullYear() + 543);
-                            
-                            const { data: msData } = await supabaseClient
-                                .from('waste_monthly_status')
-                                .select('month_key, status')
-                                .eq('customer_id', customer.id)
-                                .eq('fiscal_year', currentFiscalYear);
-                                
-                            let unpaidCount = 0;
-                            const fee = Number(customer.fee) || 0;
-                            const WASTE_MONTH_KEYS = ['oct','nov','dec','jan','feb','mar','apr','may','jun','jul','aug','sep'];
-                            
-                            const statusMap = {};
-                            if (msData && msData.length > 0) {
-                                msData.forEach(row => {
-                                    statusMap[row.month_key] = row.status;
-                                });
-                            }
-                            
-                            WASTE_MONTH_KEYS.forEach(mk => {
-                                const st = statusMap[mk] || 'unpaid';
-                                if (st !== 'paid') { // 'unpaid' or 'pending'
-                                    unpaidCount++;
-                                }
-                            });
-                            
-                            const totalDebt = unpaidCount * fee;
-                            
-                            // Update Alert Card / Hero Box
-                            if (totalDebt > 0) {
-                                document.getElementById('paymentStatusBadge').className = "badge bg-danger-subtle text-danger rounded-pill px-3 py-2";
-                                document.getElementById('paymentStatusBadge').innerText = "มียอดค้างชำระ";
-                                document.getElementById('heroPaymentBox').style.borderTop = "4px solid #dc2626";
-                                document.getElementById('heroDebtAmount').className = "fw-bold text-danger";
-                                document.getElementById('heroDebtAmount').innerText = `฿${totalDebt.toLocaleString('th-TH')}.00`;
-                                document.getElementById('heroDebtDetail').innerText = `ค้างชำระปีงบประมาณ ${currentFiscalYear} จำนวน ${unpaidCount} เดือน`;
-                            } else {
-                                document.getElementById('paymentStatusBadge').className = "badge bg-success-subtle text-success rounded-pill px-3 py-2";
-                                document.getElementById('paymentStatusBadge').innerText = "ไม่มีค้างชำระ";
-                                document.getElementById('heroPaymentBox').style.borderTop = "4px solid #10b981";
-                                document.getElementById('heroDebtAmount').className = "fw-bold text-dark";
-                                document.getElementById('heroDebtAmount').innerText = `฿0.00`;
-                                document.getElementById('heroDebtDetail').innerText = `ชำระครบถ้วนแล้วสำหรับปีงบประมาณ ${currentFiscalYear}`;
-                            }
-                        }
-                    }
-                } catch(e) {
-                    console.error('Error fetching hero stats:', e);
+            if (latestStatusBody && !window._linkedLatestPaymentSet) {
+                if (latestPayment) {
+                    const latest = latestPayment.data;
+                    const paidMonths = getThaiMonths(latest.paid_months);
+                    latestStatusBody.innerHTML = `ชำระ ฿${Number(latest.amount || 0).toLocaleString('th-TH')} (รอบบิล ${paidMonths}) <i class="fa-solid fa-check-circle ms-1"></i>`;
+                } else {
+                    latestStatusBody.innerHTML = `ยังไม่มีข้อมูลชำระเงิน`;
                 }
             }
         }
 
-        // Call it immediately after script loads
+        // ============================================================
+        // LINKED WASTE CUSTOMERS: PER-HOUSE DEBT & PAYMENT HISTORY
+        // ============================================================
+        const FISCAL_MONTH_KEYS = ['oct', 'nov', 'dec', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep'];
+        const FISCAL_MONTH_SHORT = ['ต.ค.', 'พ.ย.', 'ธ.ค.', 'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.'];
+        const FISCAL_MONTH_FULL = ['ตุลาคม', 'พฤศจิกายน', 'ธันวาคม', 'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน'];
+
+        window.linkedWasteSummaryCache = {
+            currentFiscalYear: '',
+            subdistrictText: 'ต.บ้านเป็ด',
+            houses: [],
+            byId: {}
+        };
+        window.allLoadedWastePayments = [];
+
+        function getCurrentWasteFiscalYear() {
+            const now = new Date();
+            return String(now.getMonth() >= 9 ? now.getFullYear() + 544 : now.getFullYear() + 543);
+        }
+
+        function computeMonthFeeWithHistory(customer, feeHistoryList, monthKey, fiscalYear) {
+            const baseFee = Number(customer && customer.fee) || 0;
+            if (!Array.isArray(feeHistoryList) || feeHistoryList.length === 0) return baseFee;
+
+            const fyNum = parseInt(fiscalYear, 10);
+            const idx = FISCAL_MONTH_KEYS.indexOf(monthKey);
+            if (idx < 0 || isNaN(fyNum)) return baseFee;
+
+            const calYear = idx < 3 ? (fyNum - 544) : (fyNum - 543);
+            const calMonth = idx < 3 ? (idx + 9) : (idx - 3);
+            const monthStart = new Date(calYear, calMonth, 1);
+
+            const sorted = [...feeHistoryList].sort((a, b) => new Date(a.change_date) - new Date(b.change_date));
+            let effectiveFee = Number(sorted[0].old_fee);
+            if (isNaN(effectiveFee)) effectiveFee = baseFee;
+
+            for (const entry of sorted) {
+                const cd = new Date(entry.change_date);
+                if (isNaN(cd.getTime())) continue;
+                const effDate = new Date(cd.getFullYear(), cd.getMonth(), 1);
+                if (monthStart >= effDate) {
+                    const nf = Number(entry.new_fee);
+                    if (!isNaN(nf)) effectiveFee = nf;
+                } else {
+                    break;
+                }
+            }
+            return effectiveFee;
+        }
+
+        function buildHouseYearStatusMap(customer, currentFY, msRows, payRows, exRows, txRows) {
+            const mapByYear = {};
+            const ensureYear = (fy) => {
+                const y = String(fy);
+                if (!mapByYear[y]) mapByYear[y] = {};
+                return mapByYear[y];
+            };
+            ensureYear(currentFY);
+
+            // 1. จาก waste_monthly_status
+            (msRows || []).forEach(r => {
+                if (!r.fiscal_year || !r.month_key) return;
+                ensureYear(r.fiscal_year)[r.month_key] = r.status;
+            });
+
+            // 2. จาก waste_exemptions
+            (exRows || []).forEach(ex => {
+                const baseFy = ex.fiscal_year ? String(ex.fiscal_year) : '';
+                if (baseFy && Array.isArray(ex.month_keys)) {
+                    ex.month_keys.forEach(k => {
+                        if (k && ensureYear(baseFy)[k] !== 'paid') {
+                            ensureYear(baseFy)[k] = 'exempted';
+                        }
+                    });
+                }
+                if (Array.isArray(ex.months_exempted)) {
+                    ex.months_exempted.forEach(m => {
+                        const str = String(m || '').trim();
+                        const parts = str.split(' ');
+                        let yrStr = parts.length > 1 ? parts[parts.length - 1] : '';
+                        if (yrStr.length === 2 && !isNaN(yrStr)) yrStr = '25' + yrStr;
+                        const mName = parts.length > 1 ? parts.slice(0, -1).join(' ') : str;
+                        const mIdx = FISCAL_MONTH_SHORT.indexOf(mName);
+                        if (mIdx >= 0) {
+                            const mk = FISCAL_MONTH_KEYS[mIdx];
+                            let fy = yrStr && !isNaN(yrStr)
+                                ? (mIdx < 3 ? String(parseInt(yrStr, 10) + 1) : yrStr)
+                                : baseFy;
+                            if (fy && ensureYear(fy)[mk] !== 'paid') {
+                                ensureYear(fy)[mk] = 'exempted';
+                            }
+                        }
+                    });
+                }
+            });
+
+            // 3. ยกเว้นเดือนก่อน start_date (หากกำหนด start_date)
+            if (customer && customer.start_date) {
+                const sd = new Date(customer.start_date);
+                if (!isNaN(sd.getTime())) {
+                    const startYear = sd.getFullYear();
+                    const startMonth = sd.getMonth();
+                    const startFy = startMonth >= 9 ? startYear + 544 : startYear + 543;
+                    const fyNumCur = parseInt(currentFY, 10);
+                    for (let fy = Math.min(2567, fyNumCur - 1); fy <= fyNumCur + 1; fy++) {
+                        const yObj = ensureYear(fy);
+                        FISCAL_MONTH_KEYS.forEach((mk, i) => {
+                            if (yObj[mk] === 'paid' || yObj[mk] === 'pending') return;
+                            if (fy < startFy) {
+                                yObj[mk] = 'exempted';
+                            } else if (fy === startFy) {
+                                const keyMonth = i < 3 ? i + 9 : i - 3;
+                                if (startMonth >= 9) {
+                                    if (keyMonth >= 9 && keyMonth < startMonth) yObj[mk] = 'exempted';
+                                } else {
+                                    if (keyMonth >= 9 || keyMonth < startMonth) yObj[mk] = 'exempted';
+                                }
+                            }
+                        });
+                    }
+                }
+            }
+
+            // 4. จาก waste_payments ที่สำเร็จ (completed / paid)
+            (payRows || []).forEach(p => {
+                const st = String(p.status || '').toLowerCase();
+                if (st !== 'completed' && st !== 'paid') return;
+                const monthsArr = Array.isArray(p.months_paid)
+                    ? p.months_paid
+                    : (p.months_paid ? String(p.months_paid).split(',').map(s => s.trim()) : []);
+                monthsArr.forEach(m => {
+                    const str = String(m || '').trim();
+                    if (!str) return;
+                    if (FISCAL_MONTH_KEYS.includes(str.toLowerCase())) {
+                        const fy = String(p.fiscal_year || currentFY);
+                        ensureYear(fy)[str.toLowerCase()] = 'paid';
+                        return;
+                    }
+                    const parts = str.split(' ');
+                    let yrStr = parts.length > 1 ? parts[parts.length - 1] : '';
+                    if (yrStr.length === 2 && !isNaN(yrStr)) yrStr = '25' + yrStr;
+                    const mName = parts.length > 1 ? parts.slice(0, -1).join(' ') : str;
+                    const mIdx = FISCAL_MONTH_SHORT.indexOf(mName);
+                    if (mIdx >= 0) {
+                        const mk = FISCAL_MONTH_KEYS[mIdx];
+                        let fy = yrStr && !isNaN(yrStr)
+                            ? (mIdx < 3 ? String(parseInt(yrStr, 10) + 1) : yrStr)
+                            : String(p.fiscal_year || currentFY);
+                        ensureYear(fy)[mk] = 'paid';
+                    }
+                });
+            });
+
+            // 5. จาก garbage_payment_transactions ที่อยู่ระหว่างรอตรวจสอบ (pending)
+            (txRows || []).forEach(tx => {
+                if (String(tx.status || '').toLowerCase() !== 'pending') return;
+                const fy = String(tx.fiscal_year || currentFY);
+                const monthsArr = Array.isArray(tx.paid_months)
+                    ? tx.paid_months
+                    : (tx.paid_months ? String(tx.paid_months).split(',').map(s => s.trim()) : []);
+                monthsArr.forEach(m => {
+                    const str = String(m || '').trim().toLowerCase();
+                    if (FISCAL_MONTH_KEYS.includes(str)) {
+                        if (ensureYear(fy)[str] !== 'paid') ensureYear(fy)[str] = 'pending';
+                    } else {
+                        const mIdx = FISCAL_MONTH_SHORT.indexOf(String(m || '').trim());
+                        if (mIdx >= 0) {
+                            const mk = FISCAL_MONTH_KEYS[mIdx];
+                            if (ensureYear(fy)[mk] !== 'paid') ensureYear(fy)[mk] = 'pending';
+                        }
+                    }
+                });
+            });
+
+            return mapByYear;
+        }
+
+        function summarizeHouseForYear(houseData, fiscalYear) {
+            const yStatus = (houseData.statusByYear && houseData.statusByYear[String(fiscalYear)]) || {};
+            let unpaidCount = 0;
+            let paidCount = 0;
+            let pendingCount = 0;
+            let exemptedCount = 0;
+            let unpaidAmount = 0;
+            let paidAmount = 0;
+            const months = [];
+
+            FISCAL_MONTH_KEYS.forEach((mk, idx) => {
+                const st = yStatus[mk] || 'unpaid';
+                const fee = st === 'exempted'
+                    ? 0
+                    : computeMonthFeeWithHistory(houseData.customer, houseData.feeHistory, mk, fiscalYear);
+                if (st === 'paid') {
+                    paidCount++;
+                    paidAmount += fee;
+                } else if (st === 'pending') {
+                    pendingCount++;
+                } else if (st === 'exempted') {
+                    exemptedCount++;
+                } else {
+                    unpaidCount++;
+                    unpaidAmount += fee;
+                }
+                months.push({
+                    key: mk,
+                    shortLabel: FISCAL_MONTH_SHORT[idx],
+                    fullLabel: FISCAL_MONTH_FULL[idx],
+                    status: st,
+                    fee
+                });
+            });
+
+            return { unpaidCount, paidCount, pendingCount, exemptedCount, unpaidAmount, paidAmount, months };
+        }
+
+        async function loadLinkedWasteSummary() {
+            const listEl = document.getElementById('heroLinkedDebtList');
+            const totalBarEl = document.getElementById('heroLinkedTotalBar');
+            const totalLabelEl = document.getElementById('heroLinkedTotalLabel');
+            const totalAmountEl = document.getElementById('heroLinkedTotalAmount');
+            const statusBadgeEl = document.getElementById('paymentStatusBadge');
+            const titleEl = document.getElementById('heroDebtTitle');
+            const countBadgeEl = document.getElementById('heroLinkedCountBadge');
+            const heroBoxEl = document.getElementById('heroPaymentBox');
+            const payMainBtnEl = document.getElementById('heroPayMainBtn');
+            const latestStatusEl = document.getElementById('heroLatestPaymentStatus');
+
+            if (!listEl) return;
+            const session = typeof LineAuth !== 'undefined' ? LineAuth.getSession() : null;
+            if (!session || !session.lineUserId || typeof supabaseClient === 'undefined' || !supabaseClient) {
+                return;
+            }
+
+            const currentFY = getCurrentWasteFiscalYear();
+            if (titleEl) titleEl.textContent = `ยอดค้างชำระปีงบประมาณ ${currentFY}`;
+
+            try {
+                // ดึงชื่อตำบลจาก waste_settings
+                let subText = window.orgSubdistrictName || '';
+                if (!subText) {
+                    try {
+                        const localSet = JSON.parse(localStorage.getItem('waste_settings') || '{}');
+                        if (localSet && localSet.org_subdistrict_name) subText = localSet.org_subdistrict_name;
+                    } catch (e) {}
+                }
+                if (!subText) {
+                    try {
+                        const { data: setRow } = await supabaseClient.from('waste_settings').select('org_subdistrict_name').limit(1).maybeSingle();
+                        if (setRow && setRow.org_subdistrict_name) {
+                            subText = setRow.org_subdistrict_name;
+                            window.orgSubdistrictName = subText;
+                        }
+                    } catch (e) {}
+                }
+                subText = (subText || 'บ้านเป็ด').trim();
+                const displaySub = (subText.startsWith('ต.') || subText.startsWith('ตำบล')) ? subText : `ต.${subText}`;
+
+                // 1. ดึงข้อมูลบ้านที่เชื่อมโยงทั้งหมดจาก waste_customer_line_links
+                const { data: links, error: linkErr } = await supabaseClient
+                    .from('waste_customer_line_links')
+                    .select(`
+                        id, status, linked_at,
+                        waste_customers ( id, name, house_no, moo, subdistrict, type, fee, start_date, status, note )
+                    `)
+                    .eq('line_user_id', session.lineUserId)
+                    .eq('status', 'active')
+                    .order('linked_at', { ascending: true });
+
+                if (linkErr) throw linkErr;
+
+                const linkedCustomers = (links || [])
+                    .map(l => l.waste_customers)
+                    .filter(c => c && c.id && c.status !== 'deleted');
+
+                if (linkedCustomers.length === 0) {
+                    window.linkedWasteSummaryCache = { currentFiscalYear: currentFY, subdistrictText: displaySub, houses: [], byId: {} };
+                    if (countBadgeEl) countBadgeEl.classList.add('d-none');
+                    if (totalBarEl) totalBarEl.classList.add('d-none');
+                    if (statusBadgeEl) {
+                        statusBadgeEl.style.display = '';
+                        statusBadgeEl.className = 'badge bg-warning-subtle text-warning rounded-pill px-3 py-2';
+                        statusBadgeEl.textContent = 'ยังไม่เชื่อมโยงข้อมูล';
+                    }
+                    if (heroBoxEl) heroBoxEl.style.borderTop = '4px solid #f59e0b';
+                    listEl.innerHTML = `
+                        <div class="text-center p-3 rounded-3 border" style="background:#fffbeb; border-color:#fde68a !important;">
+                            <i class="fa-solid fa-link-slash text-warning fs-3 mb-2 d-block"></i>
+                            <div class="fw-semibold text-dark mb-1">ยังไม่มีบ้านเลขที่ที่เชื่อมโยง</div>
+                            <div class="text-xs text-muted mb-3">กรุณาเชื่อมโยงบ้านเลขที่ของคุณเพื่อตรวจสอบยอดค้างชำระและประวัติการชำระเงิน</div>
+                            <button type="button" class="btn btn-sm btn-success rounded-pill px-4 fw-semibold" data-bs-toggle="modal" data-bs-target="#linkCustomerModal">
+                                <i class="fa-solid fa-link me-1"></i>เชื่อมโยงข้อมูลค่าขยะ
+                            </button>
+                        </div>
+                    `;
+                    if (payMainBtnEl) payMainBtnEl.href = 'citizen-waste-payment.html';
+                    return;
+                }
+
+                const customerIds = linkedCustomers.map(c => c.id);
+
+                // 2. ดึงสถานะรายเดือน, ประวัติชำระเงิน (waste_payments & garbage_payment_transactions), ยกเว้น และประวัติอัตราค่าธรรมเนียม พร้อมกัน
+                const [msRes, payRes, exRes, txRes, fhRes] = await Promise.all([
+                    supabaseClient.from('waste_monthly_status').select('*').in('customer_id', customerIds),
+                    supabaseClient.from('waste_payments').select('*').in('customer_id', customerIds).order('date', { ascending: false }),
+                    supabaseClient.from('waste_exemptions').select('*').in('customer_id', customerIds),
+                    supabaseClient.from('garbage_payment_transactions').select('*').in('citizen_id', customerIds).order('payment_datetime', { ascending: false }),
+                    supabaseClient.from('waste_fee_history').select('*').in('customer_id', customerIds)
+                ]);
+
+                const msAll = msRes.data || [];
+                const payAll = payRes.data || [];
+                const exAll = exRes.data || [];
+                const txAll = txRes.data || [];
+                const fhAll = fhRes.data || [];
+
+                // เก็บไว้ใน cache เพื่อให้ viewCitizenReceipt สามารถเปิดใบเสร็จของ waste_payments ได้ทันที
+                window.allLoadedWastePayments = payAll;
+                if (!window.allLoadedWasteRequests) window.allLoadedWasteRequests = [];
+                txAll.forEach(r => {
+                    const idx = window.allLoadedWasteRequests.findIndex(x => String(x.id) === String(r.id));
+                    if (idx >= 0) window.allLoadedWasteRequests[idx] = r;
+                    else window.allLoadedWasteRequests.push(r);
+                });
+
+                // 3. คำนวณยอดค้างและรวบรวมประวัติแยกทีละบ้านเลขที่
+                const houses = linkedCustomers.map(c => {
+                    const cMs = msAll.filter(r => String(r.customer_id) === String(c.id));
+                    const cPay = payAll.filter(r => String(r.customer_id) === String(c.id));
+                    const cEx = exAll.filter(r => String(r.customer_id) === String(c.id));
+                    const cTx = txAll.filter(r => String(r.citizen_id) === String(c.id));
+                    const cFh = fhAll.filter(r => String(r.customer_id) === String(c.id));
+
+                    const statusByYear = buildHouseYearStatusMap(c, currentFY, cMs, cPay, cEx, cTx);
+                    const houseData = {
+                        customer: c,
+                        statusByYear,
+                        payments: cPay,
+                        onlineTx: cTx,
+                        feeHistory: cFh
+                    };
+                    houseData.currentSummary = summarizeHouseForYear(houseData, currentFY);
+                    return houseData;
+                });
+
+                const byId = {};
+                houses.forEach(h => { byId[h.customer.id] = h; });
+                window.linkedWasteSummaryCache = {
+                    currentFiscalYear: currentFY,
+                    subdistrictText: displaySub,
+                    houses,
+                    byId
+                };
+
+                // 4. แสดงผลแยกเป็นแถวชัดเจนตามบ้านเลขที่ที่เชื่อมโยง
+                let grandTotalDebt = 0;
+                let totalPendingHouses = 0;
+
+                const rowsHtml = houses.map((h, index) => {
+                    const c = h.customer;
+                    const sum = h.currentSummary;
+                    grandTotalDebt += sum.unpaidAmount;
+                    if (sum.pendingCount > 0) totalPendingHouses++;
+
+                    const hasDebt = sum.unpaidAmount > 0;
+                    const rowBg = hasDebt ? '#fff5f5' : '#f0fdf4';
+                    const rowBorder = hasDebt ? '#fecaca' : '#bbf7d0';
+                    const amountColor = hasDebt ? 'text-danger' : 'text-success';
+                    const houseSub = c.subdistrict
+                        ? ((String(c.subdistrict).startsWith('ต.') || String(c.subdistrict).startsWith('ตำบล')) ? c.subdistrict : `ต.${c.subdistrict}`)
+                        : displaySub;
+
+                    let detailHtml = '';
+                    if (hasDebt) {
+                        detailHtml = `<span class="text-danger fw-semibold"><i class="fa-solid fa-circle-exclamation me-1"></i>ค้างชำระ ${sum.unpaidCount} เดือน</span>`;
+                    } else if (sum.pendingCount > 0) {
+                        detailHtml = `<span class="text-warning fw-semibold"><i class="fa-solid fa-clock me-1"></i>รอตรวจสอบ ${sum.pendingCount} เดือน</span>`;
+                    } else {
+                        detailHtml = `<span class="text-success fw-semibold"><i class="fa-solid fa-circle-check me-1"></i>ชำระครบถ้วนแล้ว</span>`;
+                    }
+                    if (hasDebt && sum.pendingCount > 0) {
+                        detailHtml += ` <span class="text-warning">• รอตรวจ ${sum.pendingCount} เดือน</span>`;
+                    }
+
+                    const safeId = String(c.id).replace(/'/g, "\\'");
+                    const payHref = `citizen-waste-payment.html?customer_id=${encodeURIComponent(c.id)}`;
+
+                    return `
+                        <div class="p-3 rounded-3 mb-2 shadow-sm" style="background:${rowBg}; border:1px solid ${rowBorder};">
+                            <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+                                <div style="min-width:0; flex:1 1 200px;">
+                                    <div class="d-flex align-items-center flex-wrap gap-1 mb-1">
+                                        ${houses.length > 1 ? `<span class="badge bg-dark bg-opacity-75 rounded-pill" style="font-size:0.68rem;">หลังที่ ${index + 1}</span>` : ''}
+                                        <span class="fw-bold text-dark" style="font-size:0.95rem;">
+                                            <i class="fa-solid fa-house text-success me-1"></i>บ้านเลขที่ ${c.house_no || '-'} ม.${c.moo || '-'} ${houseSub}
+                                        </span>
+                                    </div>
+                                    <div class="text-xs text-muted mb-1">
+                                        ${c.name || '-'}
+                                        <span class="badge bg-white text-secondary border ms-1 font-monospace" style="font-size:0.68rem;">รหัส ${c.id}</span>
+                                        <span class="ms-1">(฿${Number(c.fee || 0).toLocaleString('th-TH')}/ด.)</span>
+                                    </div>
+                                    <div class="text-xs">${detailHtml}</div>
+                                </div>
+                                <div class="text-end flex-shrink-0">
+                                    <div class="fw-bold ${amountColor}" style="font-size:1.45rem; line-height:1.15;">
+                                        ฿${sum.unpaidAmount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </div>
+                                    <div class="d-flex gap-1 justify-content-end mt-2 flex-nowrap">
+                                        <button type="button" class="btn btn-outline-primary bg-white linked-house-btn" onclick="openHousePaymentHistory('${safeId}')">
+                                            <i class="fa-solid fa-clock-rotate-left"></i><span>ประวัติการชำระ</span>
+                                        </button>
+                                        <a href="${payHref}" class="btn ${hasDebt ? 'btn-success' : 'btn-outline-success bg-white'} linked-house-btn">
+                                            <i class="fa-solid fa-qrcode"></i><span>ชำระเงิน</span>
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                listEl.innerHTML = rowsHtml;
+
+                // ป้ายจำนวนบ้านที่เชื่อมโยง & แถบยอดรวม (เมื่อเชื่อมโยง >= 2 หลัง)
+                if (countBadgeEl) {
+                    countBadgeEl.textContent = `${houses.length} บ้านเลขที่`;
+                    countBadgeEl.classList.remove('d-none');
+                }
+                if (totalBarEl) {
+                    if (houses.length >= 2) {
+                        totalBarEl.classList.remove('d-none');
+                        totalBarEl.classList.add('d-flex');
+                        if (totalLabelEl) totalLabelEl.textContent = `รวมยอดค้างชำระทั้งหมด (${houses.length} บ้านเลขที่)`;
+                        if (totalAmountEl) {
+                            totalAmountEl.className = grandTotalDebt > 0 ? 'fw-bold fs-5 text-danger' : 'fw-bold fs-5 text-success';
+                            totalAmountEl.textContent = `฿${grandTotalDebt.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                        }
+                    } else {
+                        totalBarEl.classList.add('d-none');
+                        totalBarEl.classList.remove('d-flex');
+                    }
+                }
+
+                // สถานะรวมบนการ์ด Hero
+                if (statusBadgeEl) {
+                    statusBadgeEl.style.display = '';
+                    if (grandTotalDebt > 0) {
+                        statusBadgeEl.className = 'badge bg-danger-subtle text-danger rounded-pill px-3 py-2';
+                        statusBadgeEl.textContent = 'มียอดค้างชำระ';
+                        if (heroBoxEl) heroBoxEl.style.borderTop = '4px solid #dc2626';
+                    } else if (totalPendingHouses > 0) {
+                        statusBadgeEl.className = 'badge bg-warning-subtle text-warning rounded-pill px-3 py-2';
+                        statusBadgeEl.textContent = 'รอตรวจสอบยอดชำระ';
+                        if (heroBoxEl) heroBoxEl.style.borderTop = '4px solid #f59e0b';
+                    } else {
+                        statusBadgeEl.className = 'badge bg-success-subtle text-success rounded-pill px-3 py-2';
+                        statusBadgeEl.textContent = 'ไม่มีค้างชำระ';
+                        if (heroBoxEl) heroBoxEl.style.borderTop = '4px solid #10b981';
+                    }
+                }
+
+                // ปุ่มหลักด้านล่าง: ถ้ามี 1 หลัง พาไปหน้านั้นตรงๆ เลย
+                if (payMainBtnEl) {
+                    payMainBtnEl.href = houses.length === 1
+                        ? `citizen-waste-payment.html?customer_id=${encodeURIComponent(houses[0].customer.id)}`
+                        : 'citizen-waste-payment.html';
+                }
+
+                // 5. อัปเดต "สถานะการชำระล่าสุด" จากประวัติจริงของทุกบ้านที่เชื่อมโยง
+                const combinedLatest = [];
+                payAll.forEach(p => {
+                    const st = String(p.status || '').toLowerCase();
+                    if (st === 'cancelled' || st === 'rejected') return;
+                    const cust = byId[p.customer_id]?.customer;
+                    combinedLatest.push({
+                        ts: new Date(p.created_at || p.date || 0).getTime(),
+                        houseLabel: cust ? `บ้าน ${cust.house_no} ม.${cust.moo || '-'}` : (p.house_no || ''),
+                        amount: Number(p.amount || 0),
+                        monthsText: getThaiMonths(p.months_paid),
+                        status: st === 'completed' || st === 'paid' ? 'approved' : st
+                    });
+                });
+                txAll.forEach(tx => {
+                    const cust = byId[tx.citizen_id]?.customer;
+                    combinedLatest.push({
+                        ts: new Date(tx.payment_datetime || tx.created_at || 0).getTime(),
+                        houseLabel: cust ? `บ้าน ${cust.house_no} ม.${cust.moo || '-'}` : (tx.house_no || ''),
+                        amount: Number(tx.amount || 0),
+                        monthsText: getThaiMonths(tx.paid_months),
+                        status: String(tx.status || 'pending').toLowerCase()
+                    });
+                });
+                combinedLatest.sort((a, b) => b.ts - a.ts);
+
+                if (latestStatusEl) {
+                    if (combinedLatest.length > 0) {
+                        window._linkedLatestPaymentSet = true;
+                        const top = combinedLatest[0];
+                        const iconHtml = top.status === 'approved'
+                            ? '<i class="fa-solid fa-check-circle text-success ms-1"></i>'
+                            : (top.status === 'pending' ? '<span class="badge bg-warning text-dark ms-1" style="font-size:0.68rem;">รอตรวจสอบ</span>' : '');
+                        latestStatusEl.className = top.status === 'pending' ? 'fw-semibold text-warning' : 'fw-semibold text-success';
+                        latestStatusEl.innerHTML = `${top.houseLabel ? top.houseLabel + ' • ' : ''}ชำระ ฿${top.amount.toLocaleString('th-TH')} (รอบบิล ${top.monthsText}) ${iconHtml}`;
+                    } else {
+                        window._linkedLatestPaymentSet = true;
+                        latestStatusEl.className = 'fw-semibold text-muted';
+                        latestStatusEl.innerHTML = 'ยังไม่มีข้อมูลชำระเงิน';
+                    }
+                }
+            } catch (err) {
+                console.error('Error loading linked waste summary:', err);
+                listEl.innerHTML = '<div class="text-center text-danger py-3 text-sm">ไม่สามารถโหลดข้อมูลยอดค้างชำระได้ กรุณาลองใหม่อีกครั้ง</div>';
+            }
+        }
+
+        window.refreshLinkedWasteSummary = loadLinkedWasteSummary;
+
+        async function openHousePaymentHistory(customerId) {
+            const cache = window.linkedWasteSummaryCache;
+            if (!cache || !Array.isArray(cache.houses) || cache.houses.length === 0) {
+                await loadLinkedWasteSummary();
+            }
+            const freshCache = window.linkedWasteSummaryCache;
+            if (!freshCache || !freshCache.houses || freshCache.houses.length === 0) {
+                Swal.fire('ยังไม่มีข้อมูลเชื่อมโยง', 'กรุณาเชื่อมโยงบ้านเลขที่ก่อนเพื่อดูประวัติการชำระเงิน', 'info');
+                return;
+            }
+
+            const targetId = (customerId && freshCache.byId[customerId])
+                ? customerId
+                : freshCache.houses[0].customer.id;
+
+            // เติม dropdown เลือกบ้าน (กรณีมีมากกว่า 1 หลัง)
+            const switchWrap = document.getElementById('houseHistorySwitchWrap');
+            const yearWrap = document.getElementById('houseHistoryYearWrap');
+            const custSelect = document.getElementById('houseHistoryCustomerSelect');
+            if (custSelect) {
+                custSelect.innerHTML = freshCache.houses.map(h => {
+                    const c = h.customer;
+                    return `<option value="${c.id}" ${String(c.id) === String(targetId) ? 'selected' : ''}>บ้านเลขที่ ${c.house_no || '-'} ม.${c.moo || '-'} (${c.name || '-'})</option>`;
+                }).join('');
+            }
+            if (switchWrap && yearWrap) {
+                if (freshCache.houses.length > 1) {
+                    switchWrap.style.display = 'block';
+                    yearWrap.className = 'col-md-5';
+                } else {
+                    switchWrap.style.display = 'none';
+                    yearWrap.className = 'col-12';
+                }
+            }
+
+            populateHouseHistoryYearOptions(targetId, freshCache.currentFiscalYear);
+            renderHouseHistoryModal(targetId, freshCache.currentFiscalYear);
+
+            const modalEl = document.getElementById('houseHistoryModal');
+            const modal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+            modal.show();
+        }
+
+        function populateHouseHistoryYearOptions(customerId, preferredYear) {
+            const cache = window.linkedWasteSummaryCache;
+            const h = cache && cache.byId ? cache.byId[customerId] : null;
+            const yearSel = document.getElementById('houseHistoryYearSelect');
+            if (!yearSel) return;
+
+            const curFY = parseInt((cache && cache.currentFiscalYear) || getCurrentWasteFiscalYear(), 10);
+            const yearSet = new Set([String(curFY - 1), String(curFY), String(curFY + 1)]);
+            if (h && h.statusByYear) {
+                Object.keys(h.statusByYear).forEach(y => yearSet.add(String(y)));
+            }
+            const years = Array.from(yearSet).sort((a, b) => Number(b) - Number(a));
+            const selectedY = yearSet.has(String(preferredYear)) ? String(preferredYear) : String(curFY);
+
+            yearSel.innerHTML = years.map(y => `<option value="${y}" ${y === selectedY ? 'selected' : ''}>ปีงบประมาณ ${y}</option>`).join('');
+        }
+
+        function onHouseHistoryFilterChange() {
+            const custSelect = document.getElementById('houseHistoryCustomerSelect');
+            const yearSelect = document.getElementById('houseHistoryYearSelect');
+            const cid = custSelect ? custSelect.value : (window.linkedWasteSummaryCache.houses[0]?.customer?.id || '');
+            const yr = yearSelect ? yearSelect.value : getCurrentWasteFiscalYear();
+            if (cid) renderHouseHistoryModal(cid, yr);
+        }
+
+        function renderHouseHistoryModal(customerId, fiscalYear) {
+            const cache = window.linkedWasteSummaryCache;
+            const h = cache && cache.byId ? cache.byId[customerId] : null;
+            if (!h) return;
+
+            const c = h.customer;
+            const houseSub = c.subdistrict
+                ? ((String(c.subdistrict).startsWith('ต.') || String(c.subdistrict).startsWith('ตำบล')) ? c.subdistrict : `ต.${c.subdistrict}`)
+                : (cache.subdistrictText || 'ต.บ้านเป็ด');
+
+            const subtitleEl = document.getElementById('houseHistorySubtitle');
+            if (subtitleEl) {
+                subtitleEl.textContent = `บ้านเลขที่ ${c.house_no || '-'} ม.${c.moo || '-'} ${houseSub} • ${c.name || '-'} (รหัส ${c.id})`;
+            }
+
+            const payBtn = document.getElementById('houseHistoryPayBtn');
+            if (payBtn) {
+                payBtn.href = `citizen-waste-payment.html?customer_id=${encodeURIComponent(c.id)}`;
+            }
+
+            const sum = summarizeHouseForYear(h, fiscalYear);
+
+            // 1. Summary strip
+            const summaryStrip = document.getElementById('houseHistorySummaryStrip');
+            if (summaryStrip) {
+                summaryStrip.innerHTML = `
+                    <div class="row g-2 text-center">
+                        <div class="col-4">
+                            <div class="p-2 rounded-3" style="background:#f0fdf4;">
+                                <div class="text-xs text-muted">ชำระแล้ว (${fiscalYear})</div>
+                                <div class="fw-bold text-success fs-6">${sum.paidCount} เดือน</div>
+                                <div class="text-xs text-success">฿${sum.paidAmount.toLocaleString('th-TH')}</div>
+                            </div>
+                        </div>
+                        <div class="col-4">
+                            <div class="p-2 rounded-3" style="background:${sum.unpaidAmount > 0 ? '#fef2f2' : '#f8fafc'};">
+                                <div class="text-xs text-muted">ค้างชำระ (${fiscalYear})</div>
+                                <div class="fw-bold ${sum.unpaidAmount > 0 ? 'text-danger' : 'text-secondary'} fs-6">${sum.unpaidCount} เดือน</div>
+                                <div class="text-xs ${sum.unpaidAmount > 0 ? 'text-danger fw-semibold' : 'text-muted'}">฿${sum.unpaidAmount.toLocaleString('th-TH', { minimumFractionDigits: 2 })}</div>
+                            </div>
+                        </div>
+                        <div class="col-4">
+                            <div class="p-2 rounded-3" style="background:#fffbeb;">
+                                <div class="text-xs text-muted">รอตรวจสอบ</div>
+                                <div class="fw-bold text-warning fs-6">${sum.pendingCount} เดือน</div>
+                                <div class="text-xs text-muted">อัตรา ฿${Number(c.fee || 0).toLocaleString('th-TH')}/ด.</div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            // 2. 12-Month Grid
+            const monthGrid = document.getElementById('houseHistoryMonthGrid');
+            if (monthGrid) {
+                const fyNum = parseInt(fiscalYear, 10);
+                monthGrid.innerHTML = sum.months.map((m, idx) => {
+                    const shortYr = String(idx < 3 ? fyNum - 1 : fyNum).slice(-2);
+                    let bg = '#fef2f2', bd = '#fecaca', icon = 'fa-circle-xmark text-danger', stText = `ค้าง ฿${m.fee}`;
+                    if (m.status === 'paid') {
+                        bg = '#f0fdf4'; bd = '#86efac'; icon = 'fa-circle-check text-success'; stText = 'ชำระแล้ว';
+                    } else if (m.status === 'pending') {
+                        bg = '#fffbeb'; bd = '#fcd34d'; icon = 'fa-clock text-warning'; stText = 'รอตรวจ';
+                    } else if (m.status === 'exempted') {
+                        bg = '#f8fafc'; bd = '#e2e8f0'; icon = 'fa-minus text-secondary'; stText = 'ยกเว้น';
+                    }
+                    return `
+                        <div class="col-4 col-sm-3 col-md-2">
+                            <div class="p-2 rounded-3 text-center h-100" style="background:${bg}; border:1px solid ${bd};">
+                                <div class="fw-bold text-dark" style="font-size:0.8rem;">${m.shortLabel} ${shortYr}</div>
+                                <div class="my-1"><i class="fa-solid ${icon}"></i></div>
+                                <div style="font-size:0.68rem;" class="text-muted fw-semibold">${stText}</div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            // 3. Payment Records (รวมทั้ง waste_payments ที่รับชำระจริง และ garbage_payment_transactions ออนไลน์)
+            const records = [];
+            const seenReceiptNos = new Set();
+
+            (h.payments || []).forEach(p => {
+                const st = String(p.status || '').toLowerCase();
+                if (st === 'cancelled') return;
+                if (p.receipt_no) seenReceiptNos.add(String(p.receipt_no));
+                records.push({
+                    source: 'waste_payments',
+                    id: p.id,
+                    date: p.date || p.created_at,
+                    receiptNo: p.receipt_no || '-',
+                    monthsText: getThaiMonths(p.months_paid),
+                    fiscalYear: p.fiscal_year || '-',
+                    method: p.method || 'เงินสด',
+                    amount: Number(p.amount || 0),
+                    status: (st === 'completed' || st === 'paid') ? 'approved' : st,
+                    canViewReceipt: (st === 'completed' || st === 'paid')
+                });
+            });
+
+            (h.onlineTx || []).forEach(tx => {
+                const st = String(tx.status || 'pending').toLowerCase();
+                // ไม่แสดงซ้ำหากอนุมัติแล้วและมีใบเสร็จตรงกันใน waste_payments แล้ว
+                if (st === 'approved' && tx.receipt_no && seenReceiptNos.has(String(tx.receipt_no))) return;
+                records.push({
+                    source: 'online_tx',
+                    id: tx.id,
+                    date: tx.payment_datetime || tx.created_at,
+                    receiptNo: tx.receipt_no || ('TX-' + String(tx.id || '').substring(0, 8).toUpperCase()),
+                    monthsText: getThaiMonths(tx.paid_months),
+                    fiscalYear: tx.fiscal_year || '-',
+                    method: tx.payment_method || 'โอน/QR ออนไลน์',
+                    amount: Number(tx.amount || 0),
+                    status: st,
+                    canViewReceipt: st === 'approved'
+                });
+            });
+
+            records.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+
+            const txCountEl = document.getElementById('houseHistoryTxCount');
+            const txListEl = document.getElementById('houseHistoryTxList');
+            if (txCountEl) txCountEl.textContent = `${records.length} รายการ`;
+            if (txListEl) {
+                if (records.length === 0) {
+                    txListEl.innerHTML = `
+                        <div class="text-center text-muted py-4">
+                            <i class="fa-solid fa-file-invoice-dollar fs-3 d-block mb-2 opacity-50"></i>
+                            <div class="text-sm">ยังไม่มีประวัติการชำระเงินสำหรับบ้านเลขที่นี้</div>
+                        </div>
+                    `;
+                } else {
+                    txListEl.innerHTML = records.map(r => {
+                        const dStr = r.date
+                            ? new Date(r.date).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })
+                            : '-';
+                        let badgeHtml = '<span class="badge bg-warning text-dark">รอตรวจสอบ</span>';
+                        if (r.status === 'approved') badgeHtml = '<span class="badge bg-success">ชำระแล้ว</span>';
+                        else if (r.status === 'rejected') badgeHtml = '<span class="badge bg-danger">ไม่อนุมัติ</span>';
+                        const safeRecId = String(r.id).replace(/'/g, "\\'");
+
+                        return `
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 p-3 border rounded-3 mb-2" style="background:#fafafa;">
+                                <div>
+                                    <div class="fw-bold text-dark text-sm">
+                                        รอบเดือน: ${r.monthsText}
+                                        <span class="badge bg-light text-secondary border ms-1" style="font-size:0.7rem;">ปีงบฯ ${r.fiscalYear}</span>
+                                    </div>
+                                    <div class="text-xs text-muted mt-1">
+                                        <i class="fa-regular fa-calendar me-1"></i>${dStr}
+                                        • ช่องทาง: ${r.method}
+                                        • เลขที่: <span class="font-monospace">${r.receiptNo}</span>
+                                    </div>
+                                </div>
+                                <div class="text-end d-flex align-items-center gap-2">
+                                    <div>
+                                        <div class="fw-bold text-success">฿${r.amount.toLocaleString('th-TH', { minimumFractionDigits: 2 })}</div>
+                                        <div>${badgeHtml}</div>
+                                    </div>
+                                    ${r.canViewReceipt ? `
+                                        <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3 fw-semibold" onclick="viewCitizenReceipt('${safeRecId}')">
+                                            <i class="fa-solid fa-receipt me-1"></i>ใบเสร็จ
+                                        </button>
+                                    ` : ''}
+                                </div>
+                            </div>
+                        `;
+                    }).join('');
+                }
+            }
+        }
+
+        // Call immediately after script loads
+        loadLinkedWasteSummary();
         loadDynamicRequests();
 
         function openTrackAllModal() {
@@ -1236,13 +1961,59 @@
         async function viewCitizenReceipt(id) {
             console.log("Viewing receipt for ID:", id);
             let t = null;
+            let directOfficialPayment = null;
 
-            // 1. ค้นหาจาก cache ในหน้าเว็บ
-            if (window.allLoadedWasteRequests) {
+            // 1. ค้นหาจาก cache waste_payments (ใบเสร็จรับชำระจริง)
+            if (window.allLoadedWastePayments) {
+                directOfficialPayment = window.allLoadedWastePayments.find(x => String(x.id) === String(id));
+            }
+            if (directOfficialPayment) {
+                t = {
+                    id: directOfficialPayment.id,
+                    receipt_no: directOfficialPayment.receipt_no,
+                    citizen_id: directOfficialPayment.customer_id,
+                    payer_name: directOfficialPayment.customer_name,
+                    house_no: directOfficialPayment.house_no,
+                    amount: directOfficialPayment.amount,
+                    paid_months: directOfficialPayment.months_paid,
+                    fiscal_year: directOfficialPayment.fiscal_year,
+                    payment_method: directOfficialPayment.method,
+                    payment_datetime: directOfficialPayment.date || directOfficialPayment.created_at,
+                    receipt_url: directOfficialPayment.receipt_url || ''
+                };
+            }
+
+            // 2. ค้นหาจาก cache garbage_payment_transactions ในหน้าเว็บ
+            if (!t && window.allLoadedWasteRequests) {
                 t = window.allLoadedWasteRequests.find(x => String(x.id) === String(id));
             }
 
-            // 2. ถ้ายังไม่เจอ ดึงจาก Supabase หรือ localStorage
+            // 3. ถ้ายังไม่เจอ ดึงจาก Supabase หรือ localStorage
+            if (!t && typeof supabaseClient !== 'undefined' && supabaseClient) {
+                try {
+                    const { data: wpData } = await supabaseClient
+                        .from('waste_payments')
+                        .select('*')
+                        .eq('id', id)
+                        .maybeSingle();
+                    if (wpData) {
+                        directOfficialPayment = wpData;
+                        t = {
+                            id: wpData.id,
+                            receipt_no: wpData.receipt_no,
+                            citizen_id: wpData.customer_id,
+                            payer_name: wpData.customer_name,
+                            house_no: wpData.house_no,
+                            amount: wpData.amount,
+                            paid_months: wpData.months_paid,
+                            fiscal_year: wpData.fiscal_year,
+                            payment_method: wpData.method,
+                            payment_datetime: wpData.date || wpData.created_at,
+                            receipt_url: wpData.receipt_url || ''
+                        };
+                    }
+                } catch (e) {}
+            }
             if (!t && typeof supabaseClient !== 'undefined' && supabaseClient) {
                 try {
                     const { data } = await supabaseClient
@@ -1285,7 +2056,7 @@
                 } catch (e) {}
             }
 
-            const officialPayment = await findOfficialWastePaymentRecord(t);
+            const officialPayment = directOfficialPayment || await findOfficialWastePaymentRecord(t);
 
             // ผสานข้อมูลใบเสร็จจริงจากระบบ (waste_payments) เข้ากับรายการชำระ
             const receiptNo = (officialPayment && officialPayment.receipt_no) || t.receipt_no || ('REC-' + String(t.id).substring(0, 8).toUpperCase());
