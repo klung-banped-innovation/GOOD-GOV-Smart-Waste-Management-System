@@ -25,10 +25,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Build fiscal year dropdown immediately so it doesn't load slowly
     buildFiscalYearOptions();
 
+    // Check ?customer_id=... from URL (e.g. clicked from waste-payment-portal.html linked house row)
+    const urlParams = new URLSearchParams(window.location.search);
+    const paramCustomerId = (urlParams.get('customer_id') || '').trim();
+
     // 1. Auto-search immediately using LocalStorage data for speed
     const session = typeof LineAuth !== 'undefined' ? LineAuth.getSession() : null;
     let didAutoSearch = false;
-    if (session) {
+    if (paramCustomerId) {
+        const cachedList = typeof getWasteCustomers === 'function' ? getWasteCustomers() : [];
+        if (cachedList.some(c => String(c.id) === paramCustomerId)) {
+            selectCustomer(paramCustomerId);
+            didAutoSearch = true;
+        }
+    } else if (session) {
         if (session.houseNo) document.getElementById('searchInput').value = session.houseNo;
         if (session.moo) {
             const mooEl = document.getElementById('searchMoo');
@@ -53,7 +63,16 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     Promise.all(fetchTasks).then(() => {
         // 3. Re-render UI when fresh data arrives
-        if (didAutoSearch) {
+        if (paramCustomerId) {
+            if (selectedCustomer && String(selectedCustomer.id) === paramCustomerId) {
+                loadMonthlyStatus(true);
+            } else {
+                const freshList = typeof getWasteCustomers === 'function' ? getWasteCustomers() : [];
+                if (freshList.some(c => String(c.id) === paramCustomerId)) {
+                    selectCustomer(paramCustomerId);
+                }
+            }
+        } else if (didAutoSearch) {
             if (selectedCustomer) {
                 // Refresh months data without animation
                 loadMonthlyStatus(true); 

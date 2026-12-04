@@ -102,6 +102,109 @@ const NAV_ITEMS = [
 ];
 
 /**
+ * สิทธิ์เริ่มต้นรายเมนูสำหรับเจ้าหน้าที่ทั่วไป (Officer) ที่ยังไม่ได้กำหนดสิทธิ์เฉพาะใน waste_staff
+ */
+function getDefaultWasteMenuPermissionForOfficer(menuKey) {
+    if (!menuKey || !String(menuKey).startsWith('waste-')) return 'edit';
+    if (menuKey === 'waste-settings') return 'none';
+    if ([
+        'waste-staff',
+        'waste-reports',
+        'waste-kor3',
+        'waste-map',
+        'waste-dashboard',
+        'waste-logs',
+        'waste-house-locations'
+    ].includes(menuKey)) {
+        return 'view';
+    }
+    return 'edit';
+}
+
+function normalizeThaiNameForMatch(name) {
+    let s = String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const prefixes = ['ว่าที่ ร.ต.', 'นางสาว', 'นาย', 'นาง', 'ดร.'];
+    for (const p of prefixes) {
+        if (s.startsWith(p.toLowerCase())) {
+            s = s.slice(p.length).trim();
+            break;
+        }
+    }
+    return s;
+}
+
+function isWasteStaffMatchUser(staffRec, user) {
+    if (!staffRec || !user) return false;
+    const su = String(staffRec.username || '').trim().toLowerCase();
+    const uu = String(user.username || '').trim().toLowerCase();
+    if (su && uu) {
+        return su === uu;
+    }
+    if (staffRec.id && user.id && String(staffRec.id) === String(user.id)) {
+        return true;
+    }
+    if (staffRec.main_staff_id && user.id && String(staffRec.main_staff_id) === String(user.id)) {
+        return true;
+    }
+    const sn = normalizeThaiNameForMatch(staffRec.name);
+    const un = normalizeThaiNameForMatch(user.name);
+    if (sn && un && sn === un) {
+        return true;
+    }
+    return false;
+}
+
+function extractWasteStaffRoleAndPerms(record) {
+    if (!record) return { role: 'Officer', permissions: null, meta: {} };
+    let cleanRole = String(record.role || 'Officer');
+    let meta = {};
+    if (cleanRole.includes('||')) {
+        const parts = cleanRole.split('||');
+        cleanRole = parts[0] || 'Officer';
+        try { meta = JSON.parse(parts.slice(1).join('||')) || {}; } catch (e) { meta = {}; }
+    }
+    const hasColPerms = record.permissions && typeof record.permissions === 'object' && Object.keys(record.permissions).length > 0;
+    const hasMetaPerms = meta.permissions && typeof meta.permissions === 'object' && Object.keys(meta.permissions).length > 0;
+    const permissions = hasColPerms ? record.permissions : (hasMetaPerms ? meta.permissions : null);
+    return {
+        role: cleanRole.trim() || 'Officer',
+        permissions,
+        meta
+    };
+}
+
+function findMatchedLocalWasteStaff(user) {
+    if (!user) return null;
+    try {
+        const rawStaff = localStorage.getItem('waste_staff');
+        if (!rawStaff) return null;
+        const list = JSON.parse(rawStaff) || [];
+        return list.find(s => isWasteStaffMatchUser(s, user)) || null;
+    } catch (e) {
+        return null;
+    }
+}
+
+function getEffectiveWasteRole(user) {
+    if (!user) return 'Officer';
+    const userRole = String(user.role || '').trim().toLowerCase();
+    if (userRole === 'super admin') return 'Super Admin';
+
+    const matched = findMatchedLocalWasteStaff(user);
+    if (matched) {
+        const extracted = extractWasteStaffRoleAndPerms(matched);
+        return String(extracted.role).toLowerCase() === 'admin' ? 'Admin' : 'Officer';
+    }
+
+    const wasteRole = String(user.waste_role || '').trim().toLowerCase();
+    if (wasteRole === 'admin') return 'Admin';
+    if (wasteRole === 'officer' || wasteRole === 'collector') return 'Officer';
+
+    if (userRole === 'admin' || userRole === 'department head') return 'Admin';
+    return 'Officer';
+}
+
+/**
  * ตรวจสอบสิทธิ์การเข้าถึงแต่ละเมนูในระบบค่าธรรมเนียมขยะ ('edit' | 'view' | 'none')
  */
 function getUserWasteMenuPermission(menuKey) {
@@ -109,42 +212,47 @@ function getUserWasteMenuPermission(menuKey) {
     const user = getSessionUser();
     if (!user) return 'none';
 
-    const userRole = String(user.role || '').toLowerCase();
-    const wasteRole = String(user.waste_role || '').toLowerCase();
-    if (userRole === 'super admin' || userRole === 'admin' || wasteRole === 'admin') {
+    const userRole = String(user.role || '').trim().toLowerCase();
+    if (userRole === 'super admin') {
         return 'edit';
     }
 
-    // ตรวจสอบจากข้อมูล waste_staff ล่าสุดใน localStorage (ถ้ามี)
-    try {
-        const rawStaff = localStorage.getItem('waste_staff');
-        if (rawStaff) {
-            const list = JSON.parse(rawStaff) || [];
-            const matched = list.find(s =>
-                (s.username && user.username && s.username === user.username) ||
-                (s.id && user.id && s.id === user.id) ||
-                (s.name && user.name && s.name === user.name)
-            );
-            if (matched) {
-                let cleanRole = String(matched.role || 'Officer');
-                let meta = {};
-                if (cleanRole.includes('||')) {
-                    const parts = cleanRole.split('||');
-                    cleanRole = parts[0] || 'Officer';
-                    try { meta = JSON.parse(parts.slice(1).join('||')) || {}; } catch (e) {}
-                }
-                if (cleanRole.toLowerCase() === 'admin') return 'edit';
-                const perms = matched.permissions || meta.permissions;
-                if (perms && perms[menuKey]) return perms[menuKey];
-            }
+    // 1. ตรวจสอบจากข้อมูล waste_staff ล่าสุดใน localStorage (แหล่งข้อมูลสิทธิ์หลักของระบบขยะ)
+    const matched = findMatchedLocalWasteStaff(user);
+    if (matched) {
+        if (matched.status && String(matched.status).toLowerCase() !== 'active') {
+            return 'none';
         }
-    } catch (e) {}
-
-    if (user.waste_permissions && user.waste_permissions[menuKey]) {
-        return user.waste_permissions[menuKey];
+        const { role: cleanRole, permissions } = extractWasteStaffRoleAndPerms(matched);
+        if (String(cleanRole).toLowerCase() === 'admin') return 'edit';
+        if (permissions && Object.keys(permissions).length > 0) {
+            return permissions[menuKey] || 'none';
+        }
+        return getDefaultWasteMenuPermissionForOfficer(menuKey);
     }
 
-    return 'edit';
+    // 2. ตรวจสอบจากสิทธิ์ที่เก็บไว้ใน Session ปัจจุบัน
+    const wasteRole = String(user.waste_role || '').trim().toLowerCase();
+    if (wasteRole === 'admin') {
+        return 'edit';
+    }
+    if (user.waste_permissions && typeof user.waste_permissions === 'object' && Object.keys(user.waste_permissions).length > 0) {
+        return user.waste_permissions[menuKey] || 'none';
+    }
+
+    // 3. กรณีบัญชีอยู่ในตาราง Staff หลักแต่ยังไม่ได้ตั้งค่าเฉพาะใน waste_staff
+    if (userRole === 'admin' || userRole === 'department head') {
+        return 'edit';
+    }
+
+    return getDefaultWasteMenuPermissionForOfficer(menuKey);
+}
+
+function getFirstAllowedWasteHref() {
+    const allowedWasteItem = NAV_ITEMS.find(i =>
+        String(i.key).startsWith('waste-') && getUserWasteMenuPermission(i.key) !== 'none'
+    );
+    return allowedWasteItem ? allowedWasteItem.href : 'finance.html';
 }
 
 function deptMatchesNav(navDepts, userDept) {
@@ -186,8 +294,19 @@ function buildSidebar(activeKey) {
     const userDept = user.dept || '';
     const isPublicHealthUser = String(userDept).includes('สาธารณสุข');
 
+    const allowedChildWasteItems = NAV_ITEMS.filter(item =>
+        item.parent === 'waste-dashboard' &&
+        getUserWasteMenuPermission(item.key) !== 'none' &&
+        (userRole === 'super admin' || deptMatchesNav(item.depts, userDept))
+    );
+    const wasteDashPerm = getUserWasteMenuPermission('waste-dashboard');
+    const keepWasteParentFolder = wasteDashPerm === 'none' && allowedChildWasteItems.length > 0 && !isPublicHealthUser;
+
     const filteredNav = NAV_ITEMS.filter(item => {
         if (String(item.key).startsWith('waste-')) {
+            if (item.key === 'waste-dashboard' && keepWasteParentFolder) {
+                return userRole === 'super admin' || deptMatchesNav(item.depts, userDept);
+            }
             const perm = getUserWasteMenuPermission(item.key);
             if (perm === 'none') return false;
         }
@@ -206,8 +325,8 @@ function buildSidebar(activeKey) {
     sidebar.innerHTML = `
         <div class="sidebar-header d-flex flex-column align-items-center text-center">
             <img id="sidebar-org-logo" src="${logoUrl}"
-                 alt="GOOD GOV" style="max-height:60px; border-radius: 12px; margin-bottom: 0.75rem;">
-            <h6 class="fw-bold mb-1">GOOD GOV</h6>
+                 alt="PEDPAY (เป็ดเปย์)" style="max-height:60px; border-radius: 12px; margin-bottom: 0.75rem;">
+            <h6 class="fw-bold mb-1">PEDPAY (เป็ดเปย์)</h6>
             <small id="sidebar-org-name" class="fw-semibold mt-1 d-block" style="color: #60a5fa; font-size: 0.75rem; line-height: 1.2;">${orgName}</small>
             <small id="sidebar-role-label" class="opacity-75 mt-1">กำลังโหลด...</small>
         </div>
@@ -243,14 +362,18 @@ function buildSidebar(activeKey) {
                     if (!isFamily) return '';
                 }
 
-                const wastePerm = String(item.key).startsWith('waste-') ? getUserWasteMenuPermission(item.key) : 'edit';
+                const isWasteFolderFallback = item.key === 'waste-dashboard' && keepWasteParentFolder;
+                const itemHref = isWasteFolderFallback ? allowedChildWasteItems[0].href : item.href;
+                const wastePerm = (String(item.key).startsWith('waste-') && !isWasteFolderFallback)
+                    ? getUserWasteMenuPermission(item.key)
+                    : 'edit';
                 const viewOnlyTag = wastePerm === 'view'
                     ? `<span class="badge bg-info bg-opacity-25 text-info ms-auto" style="font-size:0.62rem;font-weight:500;">ดูอย่างเดียว</span>`
                     : '';
                 
                 return `
                 <li class="nav-level-${Math.min(level, 3)} ${item.key === activeKey ? 'active' : ''}">
-                    <a href="${item.href}" class="d-flex align-items-center">
+                    <a href="${itemHref}" class="d-flex align-items-center">
                         <i class="${item.icon}"></i>
                         <span>${item.label}</span>
                         ${viewOnlyTag}
@@ -280,9 +403,14 @@ function buildSidebar(activeKey) {
         </div>
     `;
 
-    // Set role label from session (using already declared 'user')
+    // Set role label from session / effective waste role
     const roleEl = document.getElementById('sidebar-role-label');
-    if (roleEl) roleEl.textContent = user.role || 'ผู้ดูแลระบบ';
+    if (roleEl) {
+        const effRole = getEffectiveWasteRole(user);
+        roleEl.textContent = (String(userDept).includes('คลัง') || activeKey.startsWith('waste-'))
+            ? effRole
+            : (user.role || 'ผู้ดูแลระบบ');
+    }
 
     // Asynchronously load settings to update logo and org name
     setTimeout(async () => {
@@ -318,14 +446,23 @@ function buildNavbar(pageTitle) {
     let notificationsHtml = '';
     const userRole = (user.role || '').toLowerCase();
     const userDept = user.dept || '';
+    const effectiveRole = getEffectiveWasteRole(user);
 
-    // Contextual Notifications
-    if (userDept === 'กองคลัง' || userRole === 'super admin') {
+    // Contextual Notifications (respecting waste RBAC permissions)
+    let notifCount = 0;
+    if (String(userDept).includes('คลัง') || userRole === 'super admin') {
+        const items = [];
+        if (getUserWasteMenuPermission('waste-payments') !== 'none') {
+            items.push(`<li><a class="dropdown-item py-2 text-sm" href="waste-payments.html"><i class="fa-solid fa-coins text-success me-2"></i>มีรายการรับชำระรอตรวจสอบ</a></li>`);
+        }
+        if (getUserWasteMenuPermission('waste-debtors') !== 'none') {
+            items.push(`<li><a class="dropdown-item py-2 text-sm" href="waste-debtors.html"><i class="fa-solid fa-user-clock text-warning me-2"></i>พบลูกหนี้ค้างชำระเกินกำหนด</a></li>`);
+        }
+        notifCount = items.length;
         notificationsHtml = `
             <li class="px-3 pt-2 pb-1"><h6 class="fw-bold mb-0 text-sm">การแจ้งเตือน (กองคลัง)</h6></li>
             <li><hr class="dropdown-divider my-1"></li>
-            <li><a class="dropdown-item py-2 text-sm" href="waste-payments.html"><i class="fa-solid fa-coins text-success me-2"></i>มีรายการรับชำระรอตรวจสอบ</a></li>
-            <li><a class="dropdown-item py-2 text-sm" href="waste-debtors.html"><i class="fa-solid fa-user-clock text-warning me-2"></i>พบลูกหนี้ค้างชำระเกินกำหนด</a></li>
+            ${items.length > 0 ? items.join('') : '<li><a class="dropdown-item py-2 text-sm" href="#"><i class="fa-regular fa-bell text-info me-2"></i>ไม่มีการแจ้งเตือนใหม่</a></li>'}
         `;
     } else {
         notificationsHtml = `
@@ -337,7 +474,9 @@ function buildNavbar(pageTitle) {
 
     // Back button logic for Waste pages
     const isWastePage = window.location.pathname.includes('waste-') && !window.location.pathname.includes('waste-dashboard.html');
-    const backBtnHtml = isWastePage ? `<button onclick="window.location.href='waste-dashboard.html'" class="btn btn-sm btn-light ms-2 d-flex align-items-center gap-1 border border-secondary border-opacity-25" title="กลับหน้าหลักค่าขยะ"><i class="fa-solid fa-arrow-left"></i> <span class="d-none d-sm-inline">ย้อนกลับ</span></button>` : '';
+    const backTarget = getUserWasteMenuPermission('waste-dashboard') !== 'none' ? 'waste-dashboard.html' : 'finance.html';
+    const backBtnHtml = isWastePage ? `<button onclick="window.location.href='${backTarget}'" class="btn btn-sm btn-light ms-2 d-flex align-items-center gap-1 border border-secondary border-opacity-25" title="กลับหน้าหลักค่าขยะ"><i class="fa-solid fa-arrow-left"></i> <span class="d-none d-sm-inline">ย้อนกลับ</span></button>` : '';
+    const profileHref = getUserWasteMenuPermission('waste-staff') !== 'none' ? 'waste-staff.html' : '#';
 
     navbar.innerHTML = `
         <div class="d-flex align-items-center">
@@ -359,7 +498,7 @@ function buildNavbar(pageTitle) {
             <div class="dropdown">
                 <button class="btn btn-sm btn-light position-relative" data-bs-toggle="dropdown">
                     <i class="fa-solid fa-bell"></i>
-                    <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="font-size:0.6rem;">${userDept === 'กองคลัง' ? '2' : '0'}</span>
+                    <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="font-size:0.6rem;">${notifCount}</span>
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end shadow" style="min-width:280px; border:none; border-radius:12px;">
                     ${notificationsHtml}
@@ -377,11 +516,11 @@ function buildNavbar(pageTitle) {
                 <ul class="dropdown-menu dropdown-menu-end shadow" style="border:none; border-radius:12px; min-width:180px;">
                     <li class="px-3 pt-2 pb-1">
                         <span class="d-block fw-semibold text-sm">${user.name}</span>
-                        <span class="text-xs text-muted">${user.role}</span>
+                        <span class="text-xs text-muted">${effectiveRole}</span>
                     </li>
                     <li><hr class="dropdown-divider my-1"></li>
-                    <li><a class="dropdown-item text-sm py-2" href="#"><i class="fa-solid fa-user me-2 text-muted"></i>โปรไฟล์ของฉัน</a></li>
-                    <li><a class="dropdown-item text-sm py-2" href="settings.html"><i class="fa-solid fa-gear me-2 text-muted"></i>ตั้งค่า</a></li>
+                    <li><a class="dropdown-item text-sm py-2" href="${profileHref}"><i class="fa-solid fa-user me-2 text-muted"></i>โปรไฟล์ของฉัน</a></li>
+                    ${userRole === 'super admin' ? `<li><a class="dropdown-item text-sm py-2" href="settings.html"><i class="fa-solid fa-gear me-2 text-muted"></i>ตั้งค่า</a></li>` : ''}
                     <li><hr class="dropdown-divider my-1"></li>
                     <li><a class="dropdown-item text-sm py-2 text-danger" href="javascript:void(0)" onclick="logout()"><i class="fa-solid fa-right-from-bracket me-2"></i>ออกจากระบบ</a></li>
                 </ul>
@@ -562,7 +701,9 @@ function generatePromptPayQR(amount, refId) {
 
 function enforceWasteViewOnlyMode() {
     const pageContent = document.querySelector('.page-content');
-    if (pageContent && !document.getElementById('wasteViewOnlyBanner')) {
+    const isWasteStaffPage = window.location.pathname.includes('waste-staff.html');
+    // หน้า waste-staff.html มีแบนเนอร์แจ้งสิทธิ์แก้ไขข้อมูลส่วนตัวของตัวเอง (#nonAdminAlert) อยู่แล้ว
+    if (pageContent && !isWasteStaffPage && !document.getElementById('wasteViewOnlyBanner')) {
         const banner = document.createElement('div');
         banner.id = 'wasteViewOnlyBanner';
         banner.className = 'alert alert-info border-0 shadow-sm rounded-3 mb-3 py-2 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2';
@@ -598,11 +739,13 @@ function enforceWasteViewOnlyMode() {
             'เพิ่ม', 'บันทึก', 'แก้ไข', 'ลบ', 'อนุมัติ', 'ปฏิเสธ', 'ยืนยันรับชำระ',
             'นำเข้า', 'Import', 'Export', 'ส่งออก', 'Excel', 'PDF', 'CSV', 'ดาวน์โหลดเทมเพลต',
             'ล้างข้อมูล', 'ส่งแจ้งเตือน', 'แจ้งเตือนทั้งหมด', 'แจ้งชำระเงิน', 'แจ้งค้างชำระ', 'แจ้งเตือนทาง LINE',
-            'Generate', 'อัปโหลด'
+            'Generate', 'อัปโหลด', 'ซิงค์', 'คืนค่า', 'Restore'
         ];
         const writeSelectors = [
             'button[type="submit"]',
+            'input[type="file"]',
             'button[onclick*="openAdd"]',
+            'button[onclick*="openLocationModal"]',
             'button[onclick*="edit"]',
             'button[onclick*="Edit"]',
             'button[onclick*="delete"]',
@@ -612,6 +755,8 @@ function enforceWasteViewOnlyMode() {
             'button[onclick*="approve"]',
             'button[onclick*="reject"]',
             'button[onclick*="toggle"]',
+            'button[onclick*="sync"]',
+            'button[onclick*="Sync"]',
             'button[onclick*="confirmWalkin"]',
             'button[onclick*="handleImport"]',
             'button[onclick*="import"]',
@@ -663,8 +808,151 @@ function enforceWasteViewOnlyMode() {
     };
 
     lockWriteControls();
-    const obs = new MutationObserver(() => lockWriteControls());
-    obs.observe(document.body, { childList: true, subtree: true });
+    if (!window._wasteViewOnlyObserver) {
+        window._wasteViewOnlyObserver = new MutationObserver(() => lockWriteControls());
+        window._wasteViewOnlyObserver.observe(document.body, { childList: true, subtree: true });
+    }
+}
+
+/**
+ * ซ่อนลิงก์หรือการ์ดทางลัดในหน้าเนื้อหา (เช่น waste-dashboard.html, finance.html)
+ * หากผู้ใช้งานไม่มีสิทธิ์ ('none') ในเมนูปลายทาง
+ */
+function applyWasteLinksRBAC() {
+    const pageContent = document.querySelector('.page-content');
+    if (!pageContent) return;
+    pageContent.querySelectorAll('a[href^="waste-"]').forEach(link => {
+        const href = (link.getAttribute('href') || '').split('?')[0].split('#')[0];
+        const key = href.replace('.html', '');
+        if (!key || key === 'waste-payment-portal') return;
+        const perm = getUserWasteMenuPermission(key);
+        const colWrapper = link.classList.contains('module-tile') ? link.closest('[class*="col-"]') : null;
+        if (perm === 'none') {
+            if (colWrapper) {
+                colWrapper.style.display = 'none';
+            } else {
+                link.style.display = 'none';
+            }
+        } else {
+            if (colWrapper) {
+                colWrapper.style.display = '';
+            } else {
+                link.style.display = '';
+            }
+        }
+    });
+}
+
+/**
+ * ซิงค์สิทธิ์ผู้ใช้งานปัจจุบันแบบเรียลไทม์จากฐานข้อมูล Supabase (waste_staff / Staff)
+ * เพื่อให้การปรับ Role หรือสิทธิ์รายเมนูจากหน้า waste-staff.html มีผลทันทีโดยไม่ต้องล็อกเอาท์
+ */
+async function syncCurrentUserWastePermissionsFromDB(currentPageKey) {
+    if (typeof supabaseClient === 'undefined' || !supabaseClient) return;
+    const user = getSessionUser();
+    if (!user) return;
+    if (String(user.role || '').trim().toLowerCase() === 'super admin') return;
+    if (!user.username && !user.id) return;
+
+    try {
+        let matchedRow = null;
+        const uname = String(user.username || '').trim();
+        if (uname) {
+            const { data: wsRows } = await supabaseClient
+                .from('waste_staff')
+                .select('*')
+                .ilike('username', uname);
+            if (wsRows && wsRows.length > 0) {
+                matchedRow = wsRows.find(r => String(r.username || '').trim().toLowerCase() === uname.toLowerCase()) || wsRows[0];
+            }
+        }
+
+        // ตรวจสอบตาราง Staff หลักประกอบเพื่อเช็คสถานะ active/inactive หรือกรณีเพิ่งสร้างจาก settings.html
+        let mainStaffRow = null;
+        if (uname) {
+            const { data: stRows } = await supabaseClient
+                .from('Staff')
+                .select('id, username, full_name, first_name, last_name, title, role, department, status, avatar_url')
+                .ilike('username', uname);
+            if (stRows && stRows.length > 0) {
+                mainStaffRow = stRows.find(r => String(r.username || '').trim().toLowerCase() === uname.toLowerCase()) || stRows[0];
+            }
+        }
+
+        const effectiveStatus = matchedRow
+            ? String(matchedRow.status || 'active').toLowerCase()
+            : (mainStaffRow ? String(mainStaffRow.status || 'active').toLowerCase() : 'active');
+
+        if (effectiveStatus !== 'active') {
+            alert('บัญชีผู้ใช้งานของคุณถูกระงับการใช้งาน กรุณาติดต่อผู้ดูแลระบบ');
+            logout();
+            return;
+        }
+
+        const updatedUser = Object.assign({}, user);
+        if (matchedRow) {
+            const { role: cleanRole, permissions } = extractWasteStaffRoleAndPerms(matchedRow);
+            updatedUser.waste_role = cleanRole;
+            updatedUser.waste_permissions = String(cleanRole).toLowerCase() === 'admin' ? null : (permissions || null);
+            if (matchedRow.name) updatedUser.name = matchedRow.name;
+            if (matchedRow.profile_image_url) updatedUser.avatar = matchedRow.profile_image_url;
+
+            // อัปเดต cache waste_staff ใน localStorage ให้เป็นข้อมูลล่าสุด
+            try {
+                const rawList = JSON.parse(localStorage.getItem('waste_staff') || '[]');
+                const unpackedRow = Object.assign({}, matchedRow, {
+                    role: cleanRole,
+                    permissions: permissions || {}
+                });
+                const idx = rawList.findIndex(s => isWasteStaffMatchUser(s, updatedUser));
+                if (idx >= 0) rawList[idx] = Object.assign({}, rawList[idx], unpackedRow);
+                else rawList.push(unpackedRow);
+                localStorage.setItem('waste_staff', JSON.stringify(rawList));
+            } catch (e) {}
+        } else if (mainStaffRow) {
+            const mainRoleLower = String(mainStaffRow.role || 'Officer').trim().toLowerCase();
+            updatedUser.role = mainStaffRow.role || updatedUser.role;
+            updatedUser.dept = mainStaffRow.department || updatedUser.dept;
+            updatedUser.waste_role = (mainRoleLower === 'department head' || mainRoleLower === 'admin') ? 'Admin' : 'Officer';
+            updatedUser.waste_permissions = null;
+            if (mainStaffRow.full_name) updatedUser.name = mainStaffRow.full_name;
+            if (mainStaffRow.avatar_url) updatedUser.avatar = mainStaffRow.avatar_url;
+        }
+
+        if (localStorage.getItem('sgov_user')) {
+            localStorage.setItem('sgov_user', JSON.stringify(updatedUser));
+        }
+        if (sessionStorage.getItem('sgov_user')) {
+            sessionStorage.setItem('sgov_user', JSON.stringify(updatedUser));
+        }
+
+        // ประเมินสิทธิ์หน้าปัจจุบันใหม่ทันทีหลังได้ข้อมูลจากฐานข้อมูล
+        if (currentPageKey && currentPageKey.startsWith('waste-') && currentPageKey !== 'waste-payment-portal') {
+            const freshPerm = getUserWasteMenuPermission(currentPageKey);
+            if (freshPerm === 'none') {
+                alert('ขออภัย บัญชีของคุณไม่ได้รับสิทธิ์ให้เข้าถึงเมนูนี้');
+                window.location.href = getFirstAllowedWasteHref();
+                return;
+            } else if (freshPerm === 'view') {
+                enforceWasteViewOnlyMode();
+            } else if (freshPerm === 'edit') {
+                const oldBanner = document.getElementById('wasteViewOnlyBanner');
+                if (oldBanner) oldBanner.remove();
+            }
+        }
+
+        // อัปเดต Sidebar, Navbar และลิงก์ในหน้าให้ตรงสิทธิ์ล่าสุด
+        if (document.getElementById('sidebar')) buildSidebar();
+        const navbar = document.getElementById('top-navbar');
+        if (navbar) buildNavbar(navbar.dataset.title || document.title.split(' - ')[0]);
+        applyWasteLinksRBAC();
+
+        if (typeof window.onWastePermissionsSynced === 'function') {
+            window.onWastePermissionsSynced(updatedUser);
+        }
+    } catch (err) {
+        console.warn('syncCurrentUserWastePermissionsFromDB warning:', err);
+    }
 }
 
 // =============================================
@@ -710,8 +998,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const perm = getUserWasteMenuPermission(currentPageKey);
             if (perm === 'none') {
                 alert('ขออภัย บัญชีของคุณไม่ได้รับสิทธิ์ให้เข้าถึงเมนูนี้');
-                const allowedWasteItem = NAV_ITEMS.find(i => String(i.key).startsWith('waste-') && getUserWasteMenuPermission(i.key) !== 'none');
-                window.location.href = allowedWasteItem ? allowedWasteItem.href : 'finance.html';
+                window.location.href = getFirstAllowedWasteHref();
                 return;
             } else if (perm === 'view') {
                 setTimeout(enforceWasteViewOnlyMode, 150);
@@ -722,8 +1009,8 @@ document.addEventListener('DOMContentLoaded', function () {
         if (currentPage === 'settings.html' && userRole !== 'super admin') {
             alert('เฉพาะผู้ดูแลระบบสูงสุด (Super Admin) เท่านั้นที่สามารถเข้าถึงการตั้งค่าได้');
             let fallback = 'index.html';
-            if (userDept === 'กองคลัง') fallback = 'finance.html';
-            else if (userDept === 'กองช่าง') fallback = 'publicworks.html';
+            if (String(userDept).includes('คลัง')) fallback = 'finance.html';
+            else if (String(userDept).includes('ช่าง')) fallback = 'publicworks.html';
             window.location.href = fallback;
             return;
         }
@@ -755,6 +1042,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
     initSidebarToggle();
     initFadeIn();
+    applyWasteLinksRBAC();
+
+    // ซิงค์สิทธิ์ล่าสุดจากฐานข้อมูลในพื้นหลังสำหรับหน้ากองคลัง/ระบบขยะ
+    if (user && !isLoginPage && (currentPageKey.startsWith('waste-') || currentPageKey === 'finance')) {
+        syncCurrentUserWastePermissionsFromDB(currentPageKey);
+    }
 
     // บันทึกประวัติการเข้าใช้งานหน้าเมนูระบบขยะ (Usage Log)
     if (user && !isLoginPage && currentPageKey.startsWith('waste-')) {

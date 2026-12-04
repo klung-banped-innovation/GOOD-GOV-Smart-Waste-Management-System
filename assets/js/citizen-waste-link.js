@@ -342,15 +342,22 @@ async function loadLinkedCustomers() {
         data.forEach(link => {
             const c = link.waste_customers;
             if (!c) return;
+            const safeCid = String(c.id).replace(/'/g, "\\'");
+            const safeCname = String(c.name || '').replace(/'/g, "\\'");
             html += `
-                <div class="d-flex justify-content-between align-items-center mb-2 p-2 border rounded bg-white shadow-sm">
-                    <div>
+                <div class="d-flex justify-content-between align-items-center mb-2 p-2 border rounded bg-white shadow-sm gap-2">
+                    <div style="min-width:0;">
                         <div class="fw-bold text-dark" style="font-size: 0.95rem;">${c.name}</div>
-                        <div class="text-muted" style="font-size: 0.85rem;"><i class="fa-solid fa-location-dot me-1"></i>บ้านเลขที่ ${c.house_no} ม.${c.moo || '-'} ${subdistrictText}</div>
+                        <div class="text-muted" style="font-size: 0.82rem;"><i class="fa-solid fa-location-dot me-1"></i>บ้านเลขที่ ${c.house_no} ม.${c.moo || '-'} ${subdistrictText}</div>
                     </div>
-                    <button class="btn btn-sm btn-outline-danger rounded-pill" onclick="unlinkCustomer('${link.id}', '${c.name}')" title="ยกเลิกเชื่อมโยง">
-                        <i class="fa-solid fa-unlink"></i>
-                    </button>
+                    <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                        <button class="btn btn-sm btn-outline-primary rounded-pill" onclick="if(typeof openHousePaymentHistory==='function') openHousePaymentHistory('${safeCid}')" title="ดูประวัติการชำระ">
+                            <i class="fa-solid fa-clock-rotate-left"></i>
+                        </button>
+                        <button class="btn btn-sm btn-outline-danger rounded-pill" onclick="unlinkCustomer('${link.id}', '${safeCname}')" title="ยกเลิกเชื่อมโยง">
+                            <i class="fa-solid fa-unlink"></i>
+                        </button>
+                    </div>
                 </div>
             `;
         });
@@ -594,8 +601,11 @@ async function confirmMultiLinking() {
         const modal = bootstrap.Modal.getInstance(modalEl);
         if(modal) modal.hide();
 
-        // Refresh list
+        // Refresh list & hero linked debt summary
         loadLinkedCustomers();
+        if (typeof window.refreshLinkedWasteSummary === 'function') {
+            window.refreshLinkedWasteSummary();
+        }
 
     } catch (err) {
         console.error("Link error", err);
@@ -627,6 +637,9 @@ async function unlinkCustomer(linkId, customerName) {
                 
                 Swal.fire('สำเร็จ!', 'ยกเลิกการเชื่อมโยงเรียบร้อยแล้ว', 'success');
                 loadLinkedCustomers();
+                if (typeof window.refreshLinkedWasteSummary === 'function') {
+                    window.refreshLinkedWasteSummary();
+                }
             } catch (err) {
                 console.error("Unlink error", err);
                 Swal.fire('ข้อผิดพลาด', 'ไม่สามารถยกเลิกได้', 'error');

@@ -1110,7 +1110,7 @@ function getDefaultWastePermissions(role) {
             // ค่าเริ่มต้นสำหรับเจ้าหน้าที่ทั่วไป
             if (['waste-settings'].includes(m.key)) {
                 perms[m.key] = 'none';
-            } else if (['waste-staff', 'waste-reports', 'waste-kor3', 'waste-map', 'waste-dashboard', 'waste-logs'].includes(m.key)) {
+            } else if (['waste-staff', 'waste-reports', 'waste-kor3', 'waste-map', 'waste-dashboard', 'waste-logs', 'waste-house-locations'].includes(m.key)) {
                 perms[m.key] = 'view';
             } else {
                 perms[m.key] = 'edit';
@@ -1136,6 +1136,7 @@ function unpackWasteStaffRecord(row) {
         }
     }
 
+    copy.role = String(copy.role || 'Officer').trim() || 'Officer';
     copy.title = copy.title || meta.title || '';
     copy.first_name = copy.first_name || meta.first_name || '';
     copy.last_name = copy.last_name || meta.last_name || '';
@@ -1159,12 +1160,22 @@ function unpackWasteStaffRecord(row) {
         copy.last_name = nameParts.slice(1).join(' ') || '';
     }
 
-    const defaultPerms = getDefaultWastePermissions(copy.role);
-    const savedPerms = copy.permissions || meta.permissions || {};
+    const hasColPerms = copy.permissions && typeof copy.permissions === 'object' && Object.keys(copy.permissions).length > 0;
+    const hasMetaPerms = meta.permissions && typeof meta.permissions === 'object' && Object.keys(meta.permissions).length > 0;
+    const savedPerms = hasColPerms ? copy.permissions : (hasMetaPerms ? meta.permissions : null);
+
     if (String(copy.role).toLowerCase() === 'admin') {
         copy.permissions = getDefaultWastePermissions('Admin');
+    } else if (savedPerms) {
+        // ยึดสิทธิ์ที่กำหนดไว้จริงอย่างเคร่งครัด เมนูที่ไม่ได้ติ๊กอนุญาตต้องเป็น 'none' (ไม่เผลอแจกสิทธิ์ 'edit')
+        const normalized = {};
+        WASTE_SYSTEM_MENUS.forEach(m => {
+            const p = savedPerms[m.key];
+            normalized[m.key] = (p === 'edit' || p === 'view' || p === 'none') ? p : 'none';
+        });
+        copy.permissions = normalized;
     } else {
-        copy.permissions = Object.assign({}, defaultPerms, savedPerms);
+        copy.permissions = getDefaultWastePermissions('Officer');
     }
 
     return copy;
@@ -1177,7 +1188,75 @@ async function fetchWasteStaff() {
             .select('*')
             .order('id', { ascending: true });
         if (!error && data) {
-            stateStaff = data.map(unpackWasteStaffRecord);
+            let unpackedList = data.map(unpackWasteStaffRecord);
+
+            // ซิงค์/รวมรายชื่อเจ้าหน้าที่กองคลังจากตาราง Staff หลักที่ยังไม่ได้ถูกสร้างใน waste_staff
+            try {
+                const { data: mainStaffRows } = await supabaseClient
+                    .from('Staff')
+                    .select('*')
+                    .order('created_at', { ascending: true });
+                if (Array.isArray(mainStaffRows) && mainStaffRows.length > 0) {
+                    const mainByUsername = new Map();
+                    mainStaffRows.forEach(st => {
+                        const u = String(st.username || '').trim().toLowerCase();
+                        if (u) mainByUsername.set(u, st);
+                    });
+
+                    // เติม main_staff_id และข้อมูลที่ขาดหายให้รายชื่อที่มีอยู่ใน waste_staff แล้ว
+                    unpackedList.forEach(ws => {
+                        const u = String(ws.username || '').trim().toLowerCase();
+                        const st = u ? mainByUsername.get(u) : null;
+                        if (st) {
+                            ws.main_staff_id = st.id;
+                            if (!ws.password && st.password) ws.password = st.password;
+                            if (!ws.email && st.email) ws.email = st.email;
+                            if (!ws.phone && st.phone) ws.phone = st.phone;
+                            if (!ws.profile_image_url && st.avatar_url) ws.profile_image_url = st.avatar_url;
+                        }
+                    });
+
+                    // เพิ่มรายชื่อเจ้าหน้าที่กองคลังจากตาราง Staff ที่ยังไม่มีใน waste_staff
+                    const existingUsernames = new Set(
+                        unpackedList.map(ws => String(ws.username || '').trim().toLowerCase()).filter(Boolean)
+                    );
+                    mainStaffRows.forEach(st => {
+                        const stRoleLower = String(st.role || '').trim().toLowerCase();
+                        if (stRoleLower === 'super admin') return;
+                        const stDept = String(st.department || '').trim();
+                        if (!stDept.includes('คลัง')) return;
+                        const u = String(st.username || '').trim().toLowerCase();
+                        if (u && existingUsernames.has(u)) return;
+
+                        const mappedRole = (stRoleLower === 'department head' || stRoleLower === 'admin') ? 'Admin' : 'Officer';
+                        const fullName = st.full_name || `${st.title || ''}${st.first_name || ''}${st.last_name ? ' ' + st.last_name : ''}`.trim() || st.username || '-';
+                        unpackedList.push(unpackWasteStaffRecord({
+                            id: 'STAFF_' + st.id,
+                            main_staff_id: st.id,
+                            is_from_main_staff: true,
+                            title: st.title || '',
+                            first_name: st.first_name || '',
+                            last_name: st.last_name || '',
+                            name: fullName,
+                            position: st.position || 'เจ้าหน้าที่กองคลัง',
+                            department: stDept || 'กองคลัง',
+                            username: st.username || '',
+                            password: st.password || '',
+                            role: mappedRole,
+                            phone: st.phone || '',
+                            email: st.email || '',
+                            status: st.status || 'active',
+                            profile_image_url: st.avatar_url || '',
+                            signature_image_url: '',
+                            permissions: null
+                        }));
+                    });
+                }
+            } catch (mergeErr) {
+                console.warn('Could not merge Staff table into waste_staff list:', mergeErr);
+            }
+
+            stateStaff = unpackedList;
             saveWasteData('staff', stateStaff);
             return stateStaff;
         } else if (error) {
@@ -1231,8 +1310,25 @@ async function uploadWasteStaffImage(base64Data, filename) {
     }
 }
 
-async function saveWasteStaffDB(data) {
+async function saveWasteStaffDB(data, options = {}) {
+    const originalId = data.id;
+    const isPromotedFromMainStaff = String(originalId || '').startsWith('STAFF_');
+    const mainStaffId = options.mainStaffId || data.main_staff_id || (isPromotedFromMainStaff ? String(originalId).slice(6) : null);
+    const oldUsername = options.oldUsername || '';
+
     const unpacked = unpackWasteStaffRecord(data);
+
+    // หากเป็นบัญชีที่ดึงมาจากตาราง Staff หลักและยังไม่เคยมีรหัส WS ให้สร้างรหัส WS ใหม่
+    if (isPromotedFromMainStaff || !unpacked.id) {
+        const currentList = getWasteStaff();
+        const maxNum = currentList.reduce((acc, s) => {
+            const m = String(s.id || '').match(/WS(\d+)/);
+            return m ? Math.max(acc, parseInt(m[1], 10)) : acc;
+        }, 0);
+        unpacked.id = 'WS' + String(maxNum + 1).padStart(3, '0');
+    }
+    delete unpacked.is_from_main_staff;
+    if (mainStaffId) unpacked.main_staff_id = mainStaffId;
 
     // Pack extended RBAC metadata into role column for 100% compatibility with waste_staff table schema
     const metaToPack = {
@@ -1281,15 +1377,36 @@ async function saveWasteStaffDB(data) {
             return false;
         }
 
-        // ซิงค์ข้อมูล Username / Password ไปยังตาราง Staff หลักของระบบ เพื่อให้ใช้ล็อกอินหน้าแรก (index.html) ได้เหมือนระบบตั้งค่า
+        // ซิงค์ข้อมูล Username / Password / Role / Status ไปยังตาราง Staff หลักของระบบ เพื่อให้ใช้ล็อกอินหน้าแรก (index.html) ได้ตรงกัน
         if (unpacked.username) {
             try {
-                const { data: existingMainStaff } = await supabaseClient
-                    .from('Staff')
-                    .select('id, password')
-                    .eq('username', unpacked.username)
-                    .maybeSingle();
+                let existingMainStaff = null;
+                if (mainStaffId) {
+                    const { data: byId } = await supabaseClient
+                        .from('Staff')
+                        .select('id, password, role')
+                        .eq('id', mainStaffId)
+                        .maybeSingle();
+                    if (byId) existingMainStaff = byId;
+                }
+                if (!existingMainStaff && oldUsername) {
+                    const { data: byOldUser } = await supabaseClient
+                        .from('Staff')
+                        .select('id, password, role')
+                        .eq('username', oldUsername)
+                        .maybeSingle();
+                    if (byOldUser) existingMainStaff = byOldUser;
+                }
+                if (!existingMainStaff) {
+                    const { data: byNewUser } = await supabaseClient
+                        .from('Staff')
+                        .select('id, password, role')
+                        .eq('username', unpacked.username)
+                        .maybeSingle();
+                    if (byNewUser) existingMainStaff = byNewUser;
+                }
 
+                const preserveSuperAdmin = existingMainStaff && String(existingMainStaff.role || '').toLowerCase() === 'super admin';
                 const mainStaffPayload = {
                     title: unpacked.title || '',
                     first_name: unpacked.first_name || unpacked.name || '',
@@ -1301,16 +1418,18 @@ async function saveWasteStaffDB(data) {
                     department: unpacked.department || 'กองคลัง',
                     username: unpacked.username,
                     password: unpacked.password || (existingMainStaff ? existingMainStaff.password : '123456'),
-                    role: String(unpacked.role).toLowerCase() === 'admin' ? 'Department Head' : 'Officer',
+                    role: preserveSuperAdmin ? 'Super Admin' : (String(unpacked.role).toLowerCase() === 'admin' ? 'Department Head' : 'Officer'),
                     avatar_url: unpacked.profile_image_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(unpacked.name || 'U')}&background=1a56db&color=fff`,
                     status: unpacked.status || 'active'
                 };
 
                 if (existingMainStaff && existingMainStaff.id) {
                     await supabaseClient.from('Staff').update(mainStaffPayload).eq('id', existingMainStaff.id);
+                    unpacked.main_staff_id = existingMainStaff.id;
                 } else if (unpacked.password) {
                     mainStaffPayload.created_at = new Date();
-                    await supabaseClient.from('Staff').insert([mainStaffPayload]);
+                    const { data: insertedMain } = await supabaseClient.from('Staff').insert([mainStaffPayload]).select('id').maybeSingle();
+                    if (insertedMain && insertedMain.id) unpacked.main_staff_id = insertedMain.id;
                 }
             } catch (syncErr) {
                 console.warn('Could not sync waste_staff to Staff table:', syncErr);
@@ -1320,8 +1439,11 @@ async function saveWasteStaffDB(data) {
 
     // Update local cache
     if (!Array.isArray(stateStaff)) stateStaff = getWasteStaff();
+    if (isPromotedFromMainStaff && originalId) {
+        stateStaff = stateStaff.filter(s => s.id !== originalId);
+    }
     const idx = stateStaff.findIndex(s => s.id === unpacked.id);
-    const isUpdateStaff = idx >= 0;
+    const isUpdateStaff = idx >= 0 || isPromotedFromMainStaff;
     if (idx >= 0) stateStaff[idx] = unpacked;
     else stateStaff.push(unpacked);
     saveWasteStaff(stateStaff);
@@ -1342,10 +1464,18 @@ async function saveWasteStaffDB(data) {
     // หากผู้ที่กำลังแก้ไขคือผู้ใช้ที่ล็อกอินอยู่ในปัจจุบัน ให้อัปเดตสิทธิ์ใน Session ทันที
     try {
         const currUser = typeof getSessionUser === 'function' ? getSessionUser() : null;
-        if (currUser && (currUser.username === unpacked.username || currUser.id === unpacked.id || currUser.name === unpacked.name)) {
+        const isCurrentUser = currUser && (
+            (typeof isWasteStaffMatchUser === 'function' && isWasteStaffMatchUser(unpacked, currUser)) ||
+            (oldUsername && currUser.username && String(currUser.username).trim().toLowerCase() === String(oldUsername).trim().toLowerCase())
+        );
+        if (isCurrentUser) {
+            currUser.name = unpacked.name || currUser.name;
+            currUser.username = unpacked.username || currUser.username;
+            if (unpacked.profile_image_url) currUser.avatar = unpacked.profile_image_url;
             currUser.waste_role = unpacked.role;
-            currUser.waste_permissions = unpacked.permissions;
-            localStorage.setItem('sgov_user', JSON.stringify(currUser));
+            currUser.waste_permissions = String(unpacked.role).toLowerCase() === 'admin' ? null : unpacked.permissions;
+            if (localStorage.getItem('sgov_user')) localStorage.setItem('sgov_user', JSON.stringify(currUser));
+            if (sessionStorage.getItem('sgov_user')) sessionStorage.setItem('sgov_user', JSON.stringify(currUser));
         }
     } catch (e) {}
 
@@ -1354,12 +1484,34 @@ async function saveWasteStaffDB(data) {
 
 async function deleteWasteStaffDB(id) {
     const existingStaff = getWasteStaff().find(s => s.id === id);
+    const isMainStaffOnly = String(id || '').startsWith('STAFF_');
+    const mainStaffId = (existingStaff && existingStaff.main_staff_id) || (isMainStaffOnly ? String(id).slice(6) : null);
+
     if (typeof supabaseClient !== 'undefined' && supabaseClient) {
-        const { error } = await supabaseClient.from('waste_staff').delete().eq('id', id);
-        if (error) {
-            console.error('Error deleting waste_staff from Supabase', error);
-            showToast('เกิดข้อผิดพลาดในการลบข้อมูล', 'danger');
-            return false;
+        if (!isMainStaffOnly) {
+            const { error } = await supabaseClient.from('waste_staff').delete().eq('id', id);
+            if (error) {
+                console.error('Error deleting waste_staff from Supabase', error);
+                showToast('เกิดข้อผิดพลาดในการลบข้อมูล', 'danger');
+                return false;
+            }
+        }
+
+        // ซิงค์ระงับ/ลบบัญชีในตาราง Staff หลักด้วย (ยกเว้น Super Admin) เพื่อไม่ให้ผู้ใช้ที่ถูกลบยังล็อกอินเข้าได้
+        try {
+            let targetMain = null;
+            if (mainStaffId) {
+                const { data: byId } = await supabaseClient.from('Staff').select('id, role').eq('id', mainStaffId).maybeSingle();
+                if (byId) targetMain = byId;
+            } else if (existingStaff && existingStaff.username) {
+                const { data: byUser } = await supabaseClient.from('Staff').select('id, role').eq('username', existingStaff.username).maybeSingle();
+                if (byUser) targetMain = byUser;
+            }
+            if (targetMain && String(targetMain.role || '').toLowerCase() !== 'super admin') {
+                await supabaseClient.from('Staff').delete().eq('id', targetMain.id);
+            }
+        } catch (syncDelErr) {
+            console.warn('Could not sync delete to Staff table:', syncDelErr);
         }
     }
     stateStaff = (stateStaff || []).filter(s => s.id !== id);
