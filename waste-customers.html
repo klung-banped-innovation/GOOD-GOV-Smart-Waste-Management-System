@@ -10,6 +10,17 @@
     <link rel="stylesheet" href="assets/css/responsive.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+        tr.customer-deleted-row,
+        tr.customer-deleted-row > td {
+            background-color: #e5e7eb !important;
+            color: #9ca3af !important;
+            user-select: none;
+        }
+        tr.customer-deleted-row:hover > td {
+            background-color: #e5e7eb !important;
+        }
+    </style>
 </head>
 <body>
 <nav id="sidebar"></nav>
@@ -46,7 +57,7 @@
                     <div class="col-md-3"><input type="text" class="form-control form-control-sm" id="searchInput" placeholder="ค้นหาชื่อ / บ้านเลขที่..." oninput="renderTable()"></div>
                     <div class="col-md-2"><select class="form-select form-select-sm" id="filterMoo" onchange="renderTable()"></select></div>
                     <div class="col-md-2"><select class="form-select form-select-sm" id="filterType" onchange="renderTable()"></select></div>
-                    <div class="col-md-2"><select class="form-select form-select-sm" id="filterStatus" onchange="renderTable()"><option value="">ทุกสถานะ</option><option value="active">ใช้งาน</option><option value="cancelled">ยกเลิก</option><option value="exempt">ยกเว้น/ไม่ได้เก็บ</option></select></div>
+                    <div class="col-md-2"><select class="form-select form-select-sm" id="filterStatus" onchange="renderTable()"><option value="">ทุกสถานะ</option><option value="active">ใช้งาน</option><option value="cancelled">ยกเลิก</option><option value="exempt">ยกเว้น/ไม่ได้เก็บ</option><option value="deleted">ลบข้อมูลแล้ว</option></select></div>
                     <div class="col-md-2"><select class="form-select form-select-sm" id="filterFee" onchange="renderTable()"><option value="">ทุกยอดเก็บ</option><option value="zero">ยังไม่มีค่าธรรมเนียม</option><option value="hasfee">มีค่าธรรมเนียมแล้ว</option></select></div>
                     <div class="col-md-1 text-end"><span class="text-xs text-muted" id="countLabel">0 รายการ</span></div>
                 </div>
@@ -228,7 +239,8 @@ document.addEventListener('DOMContentLoaded', async function() {
         const fetchPromise = Promise.all([
             fetchWasteFeeTypes(),
             fetchWasteCustomers(),
-            initConfiguredSubdistrict()
+            initConfiguredSubdistrict(),
+            typeof fetchWasteHouseLocations === 'function' ? fetchWasteHouseLocations() : Promise.resolve()
         ]);
         
         // Wait for fresh data
@@ -272,6 +284,10 @@ function populateDropdowns() {
     document.getElementById('fType').innerHTML = fTypeOpts;
 }
 
+function isCustomerDeleted(c) {
+    return c && c.status === 'deleted';
+}
+
 function getFiltered(ignoreMoo = false) {
     let data = getWasteCustomers();
     const q = (document.getElementById('searchInput').value||'').toLowerCase();
@@ -280,23 +296,24 @@ function getFiltered(ignoreMoo = false) {
     const status = document.getElementById('filterStatus').value;
     const feeFilter = document.getElementById('filterFee').value;
     
-    if (q) data = data.filter(c => c.name.toLowerCase().includes(q) || c.house_no.includes(q) || (c.id_card||'').includes(q));
+    if (q) data = data.filter(c => (c.name||'').toLowerCase().includes(q) || (c.house_no||'').includes(q) || (c.id_card||'').includes(q) || String(c.id||'').toLowerCase().includes(q));
     if (!ignoreMoo && moo) {
         if (moo === 'none') {
             data = data.filter(c => {
+                if (isCustomerDeleted(c)) return false;
                 const m = Number(c.moo);
                 return isNaN(m) || m <= 0 || !c.moo || String(c.moo).trim() === '-';
             });
         } else {
-            data = data.filter(c => String(c.moo) === String(moo));
+            data = data.filter(c => !isCustomerDeleted(c) && String(c.moo) === String(moo));
         }
     }
     
     if (type) {
         if (type === 'none') {
-            data = data.filter(c => !c.type || c.type === '-' || c.type === '');
+            data = data.filter(c => !isCustomerDeleted(c) && (!c.type || c.type === '-' || c.type === ''));
         } else {
-            data = data.filter(c => c.type === type);
+            data = data.filter(c => !isCustomerDeleted(c) && c.type === type);
         }
     }
     
@@ -304,9 +321,9 @@ function getFiltered(ignoreMoo = false) {
     
     if (feeFilter) {
         if (feeFilter === 'zero') {
-            data = data.filter(c => !c.fee || Number(c.fee) === 0);
+            data = data.filter(c => !isCustomerDeleted(c) && (!c.fee || Number(c.fee) === 0));
         } else if (feeFilter === 'hasfee') {
-            data = data.filter(c => Number(c.fee) > 0);
+            data = data.filter(c => !isCustomerDeleted(c) && Number(c.fee) > 0);
         }
     }
     
@@ -333,34 +350,56 @@ function renderTable() {
     document.getElementById('countLabel').textContent = data.length + ' รายการ';
 
     const typeBadge = t => {
+        if (!t || t === '-') return '<span class="text-muted">-</span>';
         const colors = {'บ้านพัก':'background:#f0fdf4;color:#14532d','ร้านค้า':'background:#fef9c3;color:#713f12','อาคาร':'background:#dbeafe;color:#1e40af','โรงงาน':'background:#fef2f2;color:#991b1b'};
         const defaultStyle = 'background:#e5e7eb;color:#1f2937';
         return `<span class="badge border border-secondary border-opacity-25" style="${colors[t]||defaultStyle}">${t}</span>`;
     };
 
     const tbody = document.getElementById('customerTableBody');
-    tbody.innerHTML = pageData.length ? pageData.map(c => `<tr>
-        <td class="ps-4 fw-semibold text-xs text-primary">${c.id}</td>
-        <td class="fw-bold">${c.house_no}</td>
-        <td class="text-center">${c.moo}</td>
-        <td>${c.name}</td>
-        <td>${typeBadge(c.type)}</td>
-        <td class="text-muted text-xs" style="max-width: 150px;"><div class="text-truncate" title="${c.note||''}"><small>${c.note||'-'}</small></div></td>
-        <td class="text-end fw-semibold">฿${formatMoney(c.fee)}/เดือน</td>
-        <td class="text-xs">${c.phone||'-'}</td>
-        <td>
-            <select class="form-select form-select-sm text-xs ${c.status==='active'?'text-success fw-bold':c.status==='exempt'?'text-warning fw-bold':'text-danger'}" style="width: 130px;" onchange="updateCustomerStatus('${c.id}', this.value)">
-                <option value="active" ${c.status==='active'?'selected':''}>ใช้งาน</option>
-                <option value="cancelled" ${c.status==='cancelled'?'selected':''}>ยกเลิก</option>
-                <option value="exempt" ${c.status==='exempt'?'selected':''}>ยกเว้น/ไม่ได้เก็บ</option>
-            </select>
-        </td>
-        <td class="pe-4 text-center">
-            <button class="btn btn-xs btn-outline-primary me-1" onclick="editCustomer('${c.id}')" title="แก้ไข"><i class="fa-solid fa-pen"></i></button>
-            <button class="btn btn-xs btn-outline-danger me-1" onclick="deleteCustomer('${c.id}')" title="ลบ"><i class="fa-solid fa-trash"></i></button>
-            ${c.lat?`<a href="waste-map.html?id=${c.id}" class="btn btn-xs btn-outline-info" title="แผนที่"><i class="fa-solid fa-map-location-dot"></i></a>`:''}
-        </td>
-    </tr>`).join('') : '<tr><td colspan="10" class="text-center py-4 text-muted">ไม่พบข้อมูล</td></tr>';
+    tbody.innerHTML = pageData.length ? pageData.map(c => {
+        if (isCustomerDeleted(c)) {
+            return `<tr class="customer-deleted-row">
+                <td class="ps-4 fw-semibold text-xs text-secondary">${c.id}</td>
+                <td>-</td>
+                <td class="text-center">-</td>
+                <td class="fst-italic">ลบข้อมูลแล้ว</td>
+                <td>-</td>
+                <td class="text-xs">-</td>
+                <td class="text-end">-</td>
+                <td class="text-xs">-</td>
+                <td>
+                    <span class="badge bg-secondary bg-opacity-75 text-white fw-normal px-2 py-1"><i class="fa-solid fa-ban me-1"></i>ลบข้อมูลแล้ว</span>
+                </td>
+                <td class="pe-4 text-center">
+                    <button class="btn btn-xs btn-outline-secondary me-1" disabled title="ไม่สามารถแก้ไขได้"><i class="fa-solid fa-pen"></i></button>
+                    <button class="btn btn-xs btn-outline-secondary me-1" disabled title="ลบข้อมูลแล้ว"><i class="fa-solid fa-trash"></i></button>
+                </td>
+            </tr>`;
+        }
+        return `<tr>
+            <td class="ps-4 fw-semibold text-xs text-primary">${c.id}</td>
+            <td class="fw-bold">${c.house_no}</td>
+            <td class="text-center">${c.moo}</td>
+            <td>${c.name}</td>
+            <td>${typeBadge(c.type)}</td>
+            <td class="text-muted text-xs" style="max-width: 150px;"><div class="text-truncate" title="${c.note||''}"><small>${c.note||'-'}</small></div></td>
+            <td class="text-end fw-semibold">฿${formatMoney(c.fee)}/เดือน</td>
+            <td class="text-xs">${c.phone||'-'}</td>
+            <td>
+                <select class="form-select form-select-sm text-xs ${c.status==='active'?'text-success fw-bold':c.status==='exempt'?'text-warning fw-bold':'text-danger'}" style="width: 130px;" onchange="updateCustomerStatus('${c.id}', this.value)">
+                    <option value="active" ${c.status==='active'?'selected':''}>ใช้งาน</option>
+                    <option value="cancelled" ${c.status==='cancelled'?'selected':''}>ยกเลิก</option>
+                    <option value="exempt" ${c.status==='exempt'?'selected':''}>ยกเว้น/ไม่ได้เก็บ</option>
+                </select>
+            </td>
+            <td class="pe-4 text-center">
+                <button class="btn btn-xs btn-outline-primary me-1" onclick="editCustomer('${c.id}')" title="แก้ไข"><i class="fa-solid fa-pen"></i></button>
+                <button class="btn btn-xs btn-outline-danger me-1" onclick="deleteCustomer('${c.id}')" title="ลบ"><i class="fa-solid fa-trash"></i></button>
+                ${(c.lat || (typeof findHouseLocationByAddress === 'function' && findHouseLocationByAddress(c.house_no, c.moo, c.subdistrict))) ? `<a href="waste-map.html?id=${c.id}" class="btn btn-xs btn-outline-info" title="แผนที่"><i class="fa-solid fa-map-location-dot"></i></a>` : ''}
+            </td>
+        </tr>`;
+    }).join('') : '<tr><td colspan="10" class="text-center py-4 text-muted">ไม่พบข้อมูล</td></tr>';
 
     // Pagination
     document.getElementById('pageInfo').textContent = data.length > 0 ? `แสดง ${start+1}-${Math.min(start+pageSize,data.length)} จาก ${data.length}` : 'แสดง 0-0 จาก 0';
@@ -384,7 +423,7 @@ function renderTable() {
 }
 
 function renderMooSummary() {
-    const data = getFiltered(true);
+    const data = getFiltered(true).filter(c => !isCustomerDeleted(c));
     const selectedMoo = document.getElementById('filterMoo').value;
     const counts = {};
     let noneCount = 0;
@@ -469,7 +508,7 @@ function goPage(p) { currentPage = p; renderTable(); }
 async function updateCustomerStatus(id, newStatus) {
     const customers = getWasteCustomers();
     const c = customers.find(x => x.id === id);
-    if (!c) return;
+    if (!c || isCustomerDeleted(c)) return;
     
     Swal.fire({title: 'กำลังอัปเดต...', allowOutsideClick: false, didOpen: () => Swal.showLoading()});
     c.status = newStatus;
@@ -493,16 +532,21 @@ function autoFee() {
 
 function initModalMap(lat, lng) {
     if (!modalMap) {
-        modalMap = L.map('modalMap').setView([14.890, 102.020], 13);
+        modalMap = L.map('modalMap').setView([16.4322, 102.7850], 13);
         L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', { 
             maxZoom: 20, 
             attribution: '© Google' 
         }).addTo(modalMap);
-        modalMarker = L.marker([14.890, 102.020], {draggable: true}).addTo(modalMap);
+        modalMarker = L.marker([16.4322, 102.7850], {draggable: true}).addTo(modalMap);
         modalMarker.on('dragend', function(e) {
             const pos = modalMarker.getLatLng();
             document.getElementById('fLat').value = pos.lat.toFixed(6);
             document.getElementById('fLng').value = pos.lng.toFixed(6);
+        });
+        modalMap.on('click', function(e) {
+            modalMarker.setLatLng(e.latlng);
+            document.getElementById('fLat').value = e.latlng.lat.toFixed(6);
+            document.getElementById('fLng').value = e.latlng.lng.toFixed(6);
         });
     }
     
@@ -558,7 +602,7 @@ function openAddModal() {
 
 function editCustomer(id) {
     const c = getWasteCustomers().find(x => x.id === id);
-    if (!c) return;
+    if (!c || isCustomerDeleted(c)) return;
     document.getElementById('editId').value = c.id;
     document.getElementById('modalTitle').innerHTML = '<i class="fa-solid fa-pen text-warning me-2"></i>แก้ไขข้อมูลลูกค้า';
     document.getElementById('fId').value = c.id;
@@ -578,16 +622,28 @@ function editCustomer(id) {
     document.getElementById('fFee').value = c.fee;
     document.getElementById('fFeeChangeDate').value = new Date().toISOString().split('T')[0];
     document.getElementById('fStartDate').value = c.start_date||'';
-    document.getElementById('fLat').value = c.lat||'';
-    document.getElementById('fLng').value = c.lng||'';
+
+    // หากลูกค้ายังไม่มีพิกัด ให้ดึงจากทะเบียนตำแหน่งบ้านเลขที่ (แผนที่ภาษี) มาแสดงให้อัตโนมัติ
+    const linkedLoc = (!c.lat || !c.lng) && typeof findHouseLocationByAddress === 'function'
+        ? findHouseLocationByAddress(c.house_no, c.moo, customerSub)
+        : null;
+    const displayLat = c.lat || (linkedLoc ? linkedLoc.lat : '');
+    const displayLng = c.lng || (linkedLoc ? linkedLoc.lng : '');
+
+    document.getElementById('fLat').value = displayLat;
+    document.getElementById('fLng').value = displayLng;
     document.getElementById('fNote').value = c.note||'';
     new bootstrap.Modal(document.getElementById('customerModal')).show();
-    initModalMap(c.lat, c.lng);
+    initModalMap(displayLat, displayLng);
 }
 
 async function saveCustomer(e) {
     e.preventDefault();
     const editId = document.getElementById('editId').value;
+    if (editId) {
+        const existingCust = getWasteCustomers().find(x => x.id === editId);
+        if (existingCust && isCustomerDeleted(existingCust)) return;
+    }
     const data = {
         id: document.getElementById('fId').value,
         house_no: document.getElementById('fHouseNo').value || '-',
@@ -621,12 +677,22 @@ async function saveCustomer(e) {
 }
 
 function deleteCustomer(id) {
-    Swal.fire({title:'ยืนยันลบ?',text:'ต้องการลบลูกค้ารายนี้?',icon:'warning',showCancelButton:true,confirmButtonColor:'#c81e1e',confirmButtonText:'ลบ',cancelButtonText:'ยกเลิก'}).then(async r => {
+    const c = getWasteCustomers().find(x => x.id === id);
+    if (!c || isCustomerDeleted(c)) return;
+    Swal.fire({
+        title: 'ยืนยันลบข้อมูลลูกค้า?',
+        html: `ต้องการลบข้อมูลลูกค้ารหัส <b>${id}</b> ออกจากฐานข้อมูลหรือไม่?<br><small class="text-muted">(ระบบจะยังคงรหัสลูกค้าไว้ และแถวนี้จะถูกล็อกไม่สามารถแก้ไขได้)</small>`,
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#c81e1e',
+        confirmButtonText: 'ลบข้อมูล',
+        cancelButtonText: 'ยกเลิก'
+    }).then(async r => {
         if (r.isConfirmed) {
-            Swal.fire({title: 'กำลังลบ...', allowOutsideClick: false, didOpen: () => Swal.showLoading()});
+            Swal.fire({title: 'กำลังลบข้อมูล...', allowOutsideClick: false, didOpen: () => Swal.showLoading()});
             await deleteWasteCustomerDB(id);
             Swal.close();
-            showToast('ลบข้อมูลสำเร็จ','success');
+            showToast('ลบข้อมูลออกจากฐานข้อมูลสำเร็จ (คงรหัสลูกค้าไว้)', 'success');
             renderTable();
         }
     });
@@ -741,6 +807,7 @@ function syncAllCustomersFees() {
             const promises = [];
             
             customers.forEach(c => {
+                if (isCustomerDeleted(c)) return;
                 const feeConfig = fees.find(f => f.type === c.type);
                 if (feeConfig && c.fee !== feeConfig.fee) {
                     c.fee = feeConfig.fee;
@@ -769,19 +836,19 @@ function exportToExcel() {
     
     const exportData = data.map(c => ({
         "รหัสลูกค้า": c.id,
-        "บ้านเลขที่": c.house_no,
-        "หมู่": c.moo,
-        "ตำบล": configuredSub || c.subdistrict || 'บ้านเป็ด',
-        "ชื่อเจ้าบ้าน": c.name,
-        "เลขบัตรประชาชน": c.id_card || '',
-        "เบอร์โทร": c.phone || '',
-        "ประเภทบ้าน": c.type,
-        "ค่าธรรมเนียม": c.fee,
-        "วันที่เริ่มใช้งาน": c.start_date || '',
-        "สถานะ": c.status === 'active' ? 'ใช้งาน' : c.status === 'exempt' ? 'ยกเว้น/ไม่ได้เก็บ' : 'ยกเลิก',
-        "ละติจูด": c.lat || '',
-        "ลองจิจูด": c.lng || '',
-        "หมายเหตุ": c.note || ''
+        "บ้านเลขที่": isCustomerDeleted(c) ? '' : c.house_no,
+        "หมู่": isCustomerDeleted(c) ? '' : c.moo,
+        "ตำบล": isCustomerDeleted(c) ? '' : (configuredSub || c.subdistrict || 'บ้านเป็ด'),
+        "ชื่อเจ้าบ้าน": isCustomerDeleted(c) ? '' : c.name,
+        "เลขบัตรประชาชน": isCustomerDeleted(c) ? '' : (c.id_card || ''),
+        "เบอร์โทร": isCustomerDeleted(c) ? '' : (c.phone || ''),
+        "ประเภทบ้าน": isCustomerDeleted(c) ? '' : c.type,
+        "ค่าธรรมเนียม": isCustomerDeleted(c) ? 0 : c.fee,
+        "วันที่เริ่มใช้งาน": isCustomerDeleted(c) ? '' : (c.start_date || ''),
+        "สถานะ": c.status === 'active' ? 'ใช้งาน' : c.status === 'exempt' ? 'ยกเว้น/ไม่ได้เก็บ' : c.status === 'deleted' ? 'ลบข้อมูลแล้ว' : 'ยกเลิก',
+        "ละติจูด": isCustomerDeleted(c) ? '' : (c.lat || ''),
+        "ลองจิจูด": isCustomerDeleted(c) ? '' : (c.lng || ''),
+        "หมายเหตุ": isCustomerDeleted(c) ? '' : (c.note || '')
     }));
     
     const ws = XLSX.utils.json_to_sheet(exportData);
@@ -861,10 +928,15 @@ function handleImportFile(e) {
                 let status = 'active';
                 if (statusStr === 'ยกเลิก' || statusStr === 'cancelled') status = 'cancelled';
                 else if (statusStr === 'ยกเว้น/ไม่ได้เก็บ' || statusStr === 'ยกเว้น' || statusStr === 'exempt') status = 'exempt';
+                else if (statusStr === 'ลบข้อมูลแล้ว' || statusStr === 'deleted') status = 'deleted';
                 
                 const existItem = id ? existingMap.get(id) : null;
                 
                 if (existItem) {
+                    if (isCustomerDeleted(existItem)) {
+                        unchangedCount++;
+                        return;
+                    }
                     const updatedItem = {
                         id: existItem.id,
                         house_no: hno || existItem.house_no || '-',
@@ -985,6 +1057,13 @@ function handleImportFile(e) {
                     }
                     
                     await fetchWasteCustomers(); // Re-sync state
+                    if (typeof syncAllHouseLocationsWithCustomers === 'function' && !houseLocationsTableMissing) {
+                        try {
+                            await syncAllHouseLocationsWithCustomers({ overwriteCustomerCoords: false });
+                        } catch (syncErr) {
+                            console.warn('Auto-sync house locations warning:', syncErr);
+                        }
+                    }
                     renderTable();
                     Swal.close();
                     Swal.fire('สำเร็จ', `อัปเดตข้อมูล ${updateData.length} รายการ และเพิ่มใหม่ ${newData.length} รายการ เรียบร้อยแล้ว`, 'success');

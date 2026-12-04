@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ทะเบียนตำแหน่งบ้านเลขที่ (แผนที่ภาษี) - GOOD GOV</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <link rel="stylesheet" href="assets/css/style.css">
+    <link rel="stylesheet" href="assets/css/responsive.css">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <style>
+        .kpi-clickable {
+            cursor: pointer;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        .kpi-clickable:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+        }
+        .coord-pill {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 0.78rem;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            padding: 2px 7px;
+            display: inline-block;
+            color: #334155;
+        }
+        #locModalMap {
+            height: 260px;
+            width: 100%;
+            border-radius: 10px;
+            border: 1px solid #cbd5e1;
+            z-index: 1;
+        }
+    </style>
+</head>
+<body>
+<nav id="sidebar"></nav>
+<div id="content">
+    <div id="top-navbar" class="top-navbar" data-title="ทะเบียนตำแหน่งบ้านเลขที่ (แผนที่ภาษี)"></div>
+    <div class="page-content">
+        <!-- Header -->
+        <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+            <div>
+                <h4 class="fw-bold mb-1">
+                    <i class="fa-solid fa-location-crosshairs text-primary me-2"></i>ทะเบียนตำแหน่งบ้านเลขที่ (นำเข้าจากแผนที่ภาษี)
+                </h4>
+                <nav aria-label="breadcrumb"><ol class="breadcrumb mb-0" style="font-size:0.8rem;">
+                    <li class="breadcrumb-item"><a href="dashboard.html" class="text-decoration-none">แดชบอร์ด</a></li>
+                    <li class="breadcrumb-item"><a href="finance.html" class="text-decoration-none">กองคลัง</a></li>
+                    <li class="breadcrumb-item"><a href="waste-dashboard.html" class="text-decoration-none">ค่าธรรมเนียมขยะ</a></li>
+                    <li class="breadcrumb-item active">ทะเบียนตำแหน่งบ้านเลขที่</li>
+                </ol></nav>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="waste-map.html?showUnlinked=1" class="btn btn-sm btn-outline-info fw-semibold">
+                    <i class="fa-solid fa-map-location-dot me-1"></i>ดูบนแผนที่ลูกค้า
+                </a>
+                <button class="btn btn-sm btn-outline-secondary fw-semibold" onclick="downloadHouseLocTemplate()">
+                    <i class="fa-solid fa-file-arrow-down me-1"></i>เทมเพลต Excel
+                </button>
+                <label class="btn btn-sm btn-success fw-semibold mb-0" style="cursor:pointer;">
+                    <i class="fa-solid fa-file-excel me-1"></i>นำเข้า Excel แผนที่ภาษี
+                    <input type="file" id="taxMapExcelInput" class="d-none" accept=".xlsx,.xls,.csv" onchange="handleTaxMapExcelUpload(event)">
+                </label>
+                <button class="btn btn-sm btn-warning text-dark fw-semibold" onclick="runSyncWithCustomers()">
+                    <i class="fa-solid fa-link me-1"></i>ซิงค์เชื่อมโยงทะเบียนลูกค้า
+                </button>
+                <button class="btn btn-sm btn-primary fw-semibold" onclick="openLocationModal()">
+                    <i class="fa-solid fa-plus me-1"></i>เพิ่มตำแหน่ง
+                </button>
+            </div>
+        </div>
+
+        <!-- Table Missing Notice (shown only if Supabase table not created yet) -->
+        <div id="tableMissingAlert" class="alert alert-danger border-0 shadow-sm rounded-3 mb-4 d-none">
+            <div class="d-flex align-items-start justify-content-between flex-wrap gap-2">
+                <div>
+                    <h6 class="fw-bold mb-1"><i class="fa-solid fa-database me-2"></i>ยังไม่ได้สร้างตาราง <code>waste_house_locations</code> ใน Supabase</h6>
+                    <div class="text-sm">กรุณานำคำสั่ง SQL จากไฟล์ <code>supabase_setup_house_locations.sql</code> ไปรันใน <b>Supabase SQL Editor</b> ก่อนใช้งานจริง (กดปุ่มด้านขวาเพื่อคัดลอก SQL ทันที)</div>
+                </div>
+                <button class="btn btn-sm btn-danger fw-semibold rounded-pill px-3" onclick="copyHouseLocationsSql()">
+                    <i class="fa-regular fa-copy me-1"></i>คัดลอก SQL สร้างตาราง
+                </button>
+            </div>
+        </div>
+
+        <!-- Info Banner -->
+        <div class="alert alert-primary bg-primary bg-opacity-10 border-primary border-opacity-25 rounded-3 py-2 px-3 mb-4 text-xs text-dark d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <div>
+                <i class="fa-solid fa-circle-info text-primary me-1"></i>
+                <b>ระบบเชื่อมโยงสองทางอัตโนมัติ:</b> หาก <b>บ้านเลขที่ + หมู่ + ตำบล</b> ตรงกับทะเบียนลูกค้า ระบบจะเชื่อมพิกัดเข้ากับแผนที่ลูกค้าและแสดงสถานะ <b>"เชื่อมโยงแล้ว"</b> ในฐานข้อมูลทันที และหากมีการแก้ไขพิกัดในหน้า <b>ทะเบียนลูกค้า</b> พิกัดในทะเบียนตำแหน่งนี้จะถูกอัปเดตตามโดยอัตโนมัติ
+            </div>
+            <span class="badge bg-white text-primary border border-primary-subtle">คอลัมน์ Excel: บ้านเลขที่ | หมู่ | ตำบล | ค่าพิกัด lat lon</span>
+        </div>
+
+        <!-- KPI Summary Cards -->
+        <div class="row g-3 mb-4">
+            <div class="col-6 col-lg-3">
+                <div class="kpi-card kpi-clickable h-100" onclick="setLinkFilter('')">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <div class="kpi-label mb-1">ตำแหน่งบ้านเลขที่ทั้งหมด</div>
+                            <div class="kpi-value text-primary" id="kpiLocTotal">-</div>
+                        </div>
+                        <div class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="fa-solid fa-map-pin"></i></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="kpi-card kpi-clickable h-100" onclick="setLinkFilter('linked')">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <div class="kpi-label mb-1">เชื่อมโยงทะเบียนลูกค้าแล้ว</div>
+                            <div class="kpi-value text-success" id="kpiLocLinked">-</div>
+                        </div>
+                        <div class="kpi-icon bg-success bg-opacity-10 text-success"><i class="fa-solid fa-link"></i></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="kpi-card kpi-clickable h-100" onclick="setLinkFilter('unlinked')">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <div class="kpi-label mb-1">ยังไม่เชื่อมโยงลูกค้า</div>
+                            <div class="kpi-value text-warning" id="kpiLocUnlinked">-</div>
+                        </div>
+                        <div class="kpi-icon bg-warning bg-opacity-10 text-warning"><i class="fa-solid fa-link-slash"></i></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="kpi-card h-100">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <div class="kpi-label mb-1">อัตราการเชื่อมโยง</div>
+                            <div class="kpi-value text-info" id="kpiLocPercent">-</div>
+                        </div>
+                        <div class="kpi-icon bg-info bg-opacity-10 text-info"><i class="fa-solid fa-chart-pie"></i></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Search & Filters -->
+        <div class="card mb-3">
+            <div class="card-body py-3">
+                <div class="row g-2 align-items-center">
+                    <div class="col-md-4">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-light"><i class="fa-solid fa-magnifying-glass text-muted"></i></span>
+                            <input type="text" class="form-control" id="locSearchInput" placeholder="ค้นหาบ้านเลขที่, ชื่อลูกค้า, รหัสลูกค้า, ตำบล..." oninput="currentLocPage=1;renderLocationsTable()">
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <select class="form-select form-select-sm" id="locFilterMoo" onchange="currentLocPage=1;renderLocationsTable()">
+                            <option value="">ทุกหมู่</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <select class="form-select form-select-sm" id="locFilterSubdistrict" onchange="currentLocPage=1;renderLocationsTable()">
+                            <option value="">ทุกตำบล</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <select class="form-select form-select-sm" id="locFilterLink" onchange="currentLocPage=1;renderLocationsTable()">
+                            <option value="">ทุกสถานะเชื่อมโยง</option>
+                            <option value="linked">เชื่อมโยงลูกค้าแล้ว</option>
+                            <option value="unlinked">ยังไม่เชื่อมโยงลูกค้า</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-2 text-end">
+                        <button class="btn btn-sm btn-outline-success w-100 fw-semibold" onclick="exportHouseLocationsExcel()">
+                            <i class="fa-solid fa-download me-1"></i>ส่งออก Excel
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Table -->
+        <div class="card">
+            <div class="card-header border-0 d-flex align-items-center justify-content-between py-3">
+                <h6 class="fw-bold mb-0"><i class="fa-solid fa-table-list text-primary me-2"></i>รายการตำแหน่งบ้านเลขที่ในฐานข้อมูล</h6>
+                <span class="badge bg-primary-subtle text-primary" id="locCountBadge">0 รายการ</span>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="ps-4" style="width:55px;">#</th>
+                                <th>บ้านเลขที่</th>
+                                <th class="text-center">หมู่</th>
+                                <th>ตำบล</th>
+                                <th>ค่าพิกัด (Lat, Lon)</th>
+                                <th>สถานะเชื่อมโยงทะเบียนลูกค้า</th>
+                                <th>อัปเดตล่าสุด</th>
+                                <th class="pe-4 text-center">จัดการ</th>
+                            </tr>
+                        </thead>
+                        <tbody id="locTableBody">
+                            <tr><td colspan="8" class="text-center text-muted py-4"><div class="spinner-border spinner-border-sm text-primary me-2"></div>กำลังโหลดข้อมูล...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="card-footer bg-white border-top d-flex align-items-center justify-content-between flex-wrap gap-2 py-2.5" id="locPaginationBar"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Add/Edit Location Modal -->
+<div class="modal fade" id="locationModal" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content border-0 rounded-4 shadow-lg">
+            <div class="modal-header bg-light border-bottom">
+                <h5 class="modal-title fw-bold" id="locModalTitle"><i class="fa-solid fa-location-crosshairs text-primary me-2"></i>เพิ่ม/แก้ไขตำแหน่งบ้านเลขที่</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="locationForm" onsubmit="saveLocationForm(event)">
+                <div class="modal-body p-4">
+                    <input type="hidden" id="editLocId">
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label text-xs fw-semibold">บ้านเลขที่ <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control form-control-sm" id="locHouseNo" required placeholder="เช่น 123/4" oninput="previewLinkedCustomerInModal()">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label text-xs fw-semibold">หมู่ <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control form-control-sm" id="locMoo" required placeholder="เช่น 1" oninput="previewLinkedCustomerInModal()">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label text-xs fw-semibold">ตำบล <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control form-control-sm" id="locSubdistrict" required placeholder="เช่น บ้านเป็ด" oninput="previewLinkedCustomerInModal()">
+                        </div>
+                        <div class="col-12" id="locModalMatchPreview"></div>
+                        <div class="col-md-4">
+                            <label class="form-label text-xs fw-semibold">วางค่าพิกัด (Lat, Lon)</label>
+                            <input type="text" class="form-control form-control-sm" id="locCoordPaste" placeholder="เช่น 16.43215, 102.78912" oninput="handleCoordPasteInput(this.value)">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label text-xs fw-semibold">ละติจูด (Lat) <span class="text-danger">*</span></label>
+                            <input type="number" step="any" class="form-control form-control-sm" id="locLat" required placeholder="16.432150" onchange="syncModalMapFromInputs()">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label text-xs fw-semibold">ลองจิจูด (Lon) <span class="text-danger">*</span></label>
+                            <input type="number" step="any" class="form-control form-control-sm" id="locLng" required placeholder="102.789120" onchange="syncModalMapFromInputs()">
+                        </div>
+                        <div class="col-12">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label class="form-label text-xs fw-semibold mb-0"><i class="fa-solid fa-map text-info me-1"></i>คลิกบนแผนที่หรือลากหมุดเพื่อปรับตำแหน่ง</label>
+                                <button type="button" class="btn btn-xs btn-outline-primary rounded-pill" onclick="useCurrentGpsForLocModal()">
+                                    <i class="fa-solid fa-crosshairs me-1"></i>ใช้พิกัดปัจจุบัน
+                                </button>
+                            </div>
+                            <div id="locModalMap"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light border-top">
+                    <button type="button" class="btn btn-sm btn-light px-3" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-sm btn-primary fw-semibold px-4">
+                        <i class="fa-solid fa-floppy-disk me-1"></i>บันทึกตำแหน่ง
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="assets/js/supabase-client.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="assets/js/app.js"></script>
+<script src="assets/js/waste.js"></script>
+<script src="assets/js/responsive.js"></script>
+<script>
+let currentLocPage = 1;
+const locPageSize = 25;
+let locModalMap = null;
+let locModalMarker = null;
+
+const HOUSE_LOCATIONS_SQL = `CREATE TABLE IF NOT EXISTS public.waste_house_locations (
+    id TEXT PRIMARY KEY,
+    house_no TEXT NOT NULL,
+    moo TEXT NOT NULL DEFAULT '',
+    subdistrict TEXT NOT NULL DEFAULT 'บ้านเป็ด',
+    lat DOUBLE PRECISION NOT NULL,
+    lng DOUBLE PRECISION NOT NULL,
+    is_linked BOOLEAN NOT NULL DEFAULT FALSE,
+    linked_customer_id TEXT,
+    linked_customer_name TEXT,
+    source TEXT DEFAULT 'tax_map_excel',
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    CONSTRAINT uq_waste_house_locations_addr UNIQUE (house_no, moo, subdistrict)
+);
+CREATE INDEX IF NOT EXISTS idx_waste_house_locations_addr ON public.waste_house_locations (house_no, moo, subdistrict);
+CREATE INDEX IF NOT EXISTS idx_waste_house_locations_linked ON public.waste_house_locations (is_linked);
+CREATE INDEX IF NOT EXISTS idx_waste_house_locations_customer ON public.waste_house_locations (linked_customer_id);
+ALTER TABLE public.waste_customers ADD COLUMN IF NOT EXISTS subdistrict TEXT;
+ALTER TABLE public.waste_house_locations ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Enable all actions for public" ON public.waste_house_locations;
+CREATE POLICY "Enable all actions for public" ON public.waste_house_locations FOR ALL USING (true) WITH CHECK (true);`;
+
+function escapeHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function copyHouseLocationsSql() {
+    navigator.clipboard.writeText(HOUSE_LOCATIONS_SQL).then(() => {
+        showToast('คัดลอกคำสั่ง SQL แล้ว นำไปวางและกด Run ใน Supabase SQL Editor ได้เลย', 'success');
+    }).catch(() => {
+        Swal.fire({
+            title: 'คำสั่ง SQL สร้างตาราง waste_house_locations',
+            html: `<textarea class="form-control font-monospace text-xs" rows="12" readonly>${escapeHtml(HOUSE_LOCATIONS_SQL)}</textarea>`,
+            width: 720
+        });
+    });
+}
+
+function populateFilterDropdowns() {
+    const mooSel = document.getElementById('locFilterMoo');
+    if (mooSel) {
+        const curMoo = mooSel.value;
+        let html = '<option value="">ทุกหมู่</option>';
+        for (let m = 1; m <= 23; m++) {
+            html += `<option value="${m}">หมู่ ${m}</option>`;
+        }
+        mooSel.innerHTML = html;
+        mooSel.value = curMoo;
+    }
+
+    const subSel = document.getElementById('locFilterSubdistrict');
+    if (subSel) {
+        const curSub = subSel.value;
+        const locs = getWasteHouseLocations();
+        const subs = Array.from(new Set(locs.map(l => normalizeSubdistrict(l.subdistrict)).filter(Boolean))).sort();
+        let html = '<option value="">ทุกตำบล</option>';
+        subs.forEach(s => {
+            html += `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`;
+        });
+        subSel.innerHTML = html;
+        subSel.value = curSub;
+    }
+}
+
+function setLinkFilter(val) {
+    document.getElementById('locFilterLink').value = val;
+    currentLocPage = 1;
+    renderLocationsTable();
+}
+
+document.addEventListener('DOMContentLoaded', async function() {
+    Swal.fire({ title: 'กำลังโหลดข้อมูลทะเบียนตำแหน่ง...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    try {
+        initWasteData();
+        await Promise.allSettled([
+            fetchWasteSettings(),
+            fetchWasteCustomers(),
+            fetchWasteHouseLocations()
+        ]);
+        updateTableMissingBanner();
+        populateFilterDropdowns();
+        renderLocationsTable();
+
+        window.addEventListener('waste:realtime-updated', (ev) => {
+            const tbl = ev && ev.detail ? ev.detail.table : 'all';
+            if (tbl === 'waste_house_locations' || tbl === 'waste_customers' || tbl === 'all') {
+                updateTableMissingBanner();
+                populateFilterDropdowns();
+                renderLocationsTable();
+            }
+        });
+        Swal.close();
+    } catch (err) {
+        console.error(err);
+        Swal.close();
+    }
+});
+
+function updateTableMissingBanner() {
+    const el = document.getElementById('tableMissingAlert');
+    if (el) el.classList.toggle('d-none', !houseLocationsTableMissing);
+}
+
+function getFilteredLocations() {
+    const all = getWasteHouseLocations() || [];
+    const q = (document.getElementById('locSearchInput')?.value || '').trim().toLowerCase();
+    const moo = document.getElementById('locFilterMoo')?.value || '';
+    const sub = document.getElementById('locFilterSubdistrict')?.value || '';
+    const linkFilter = document.getElementById('locFilterLink')?.value || '';
+
+    return all.filter(item => {
+        if (!item) return false;
+        if (q) {
+            const hay = `${item.house_no || ''} ม.${item.moo || ''} ${item.subdistrict || ''} ${item.linked_customer_id || ''} ${item.linked_customer_name || ''}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+        }
+        if (moo && normalizeMoo(item.moo) !== normalizeMoo(moo)) return false;
+        if (sub && normalizeSubdistrict(item.subdistrict) !== normalizeSubdistrict(sub)) return false;
+        if (linkFilter === 'linked' && !item.is_linked) return false;
+        if (linkFilter === 'unlinked' && item.is_linked) return false;
+        return true;
+    });
+}
+
+function renderLocationsTable() {
+    const all = getWasteHouseLocations() || [];
+    const linkedTotal = all.filter(x => x.is_linked).length;
+    const unlinkedTotal = all.length - linkedTotal;
+    const pct = all.length > 0 ? ((linkedTotal / all.length) * 100).toFixed(1) + '%' : '0%';
+
+    document.getElementById('kpiLocTotal').textContent = formatMoney(all.length);
+    document.getElementById('kpiLocLinked').textContent = formatMoney(linkedTotal);
+    document.getElementById('kpiLocUnlinked').textContent = formatMoney(unlinkedTotal);
+    document.getElementById('kpiLocPercent').textContent = pct;
+
+    const filtered = getFilteredLocations();
+    document.getElementById('locCountBadge').textContent = `${formatMoney(filtered.length)} รายการ`;
+
+    const totalPages = Math.max(1, Math.ceil(filtered.length / locPageSize));
+    if (currentLocPage > totalPages) currentLocPage = totalPages;
+    const startIdx = (currentLocPage - 1) * locPageSize;
+    const pageRows = filtered.slice(startIdx, startIdx + locPageSize);
+
+    const tbody = document.getElementById('locTableBody');
+    if (pageRows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-5">
+            <i class="fa-solid fa-map-location-dot mb-2" style="font-size:2rem;opacity:.25;"></i><br>
+            ยังไม่มีข้อมูลตำแหน่งบ้านเลขที่ในเงื่อนไขที่เลือก — กดปุ่ม <b>"นำเข้า Excel แผนที่ภาษี"</b> เพื่อเริ่มต้น
+        </td></tr>`;
+    } else {
+        tbody.innerHTML = pageRows.map((loc, i) => {
+            const num = startIdx + i + 1;
+            const latStr = loc.lat !== undefined && loc.lat !== null ? Number(loc.lat).toFixed(6) : '-';
+            const lngStr = loc.lng !== undefined && loc.lng !== null ? Number(loc.lng).toFixed(6) : '-';
+            const updStr = loc.updated_at
+                ? new Date(loc.updated_at).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' })
+                : '-';
+
+            const linkBadge = loc.is_linked
+                ? `<div>
+                       <span class="badge bg-success"><i class="fa-solid fa-link me-1"></i>เชื่อมโยงทะเบียนลูกค้าแล้ว</span>
+                       <div class="text-xs text-dark fw-semibold mt-1">${escapeHtml(loc.linked_customer_name || '-')}</div>
+                       <div class="text-muted" style="font-size:0.7rem;">รหัสลูกค้า: ${escapeHtml(loc.linked_customer_id || '-')}</div>
+                   </div>`
+                : `<span class="badge bg-secondary bg-opacity-25 text-secondary border"><i class="fa-solid fa-link-slash me-1"></i>ยังไม่เชื่อมโยงลูกค้า</span>`;
+
+            const safeId = escapeHtml(loc.id).replace(/'/g, "\\'");
+            const mapLink = `waste-map.html?lat=${encodeURIComponent(latStr)}&lng=${encodeURIComponent(lngStr)}&house=${encodeURIComponent(loc.house_no || '')}&showUnlinked=1`;
+
+            return `<tr>
+                <td class="ps-4 text-xs text-muted">${num}</td>
+                <td class="fw-bold text-dark">${escapeHtml(loc.house_no || '-')}</td>
+                <td class="text-center"><span class="badge bg-light text-dark border">หมู่ ${escapeHtml(loc.moo || '-')}</span></td>
+                <td>${escapeHtml(loc.subdistrict || '-')}</td>
+                <td>
+                    <span class="coord-pill">${latStr}, ${lngStr}</span>
+                </td>
+                <td>${linkBadge}</td>
+                <td class="text-xs text-muted">${updStr}</td>
+                <td class="pe-4 text-center text-nowrap">
+                    <a href="${mapLink}" class="btn btn-xs btn-outline-info me-1" title="ดูบนแผนที่ลูกค้า"><i class="fa-solid fa-map-location-dot"></i></a>
+                    <button class="btn btn-xs btn-outline-primary me-1" onclick="openLocationModal('${safeId}')" title="แก้ไขพิกัด"><i class="fa-solid fa-pen"></i></button>
+                    <button class="btn btn-xs btn-outline-danger" onclick="confirmDeleteLocation('${safeId}')" title="ลบตำแหน่ง"><i class="fa-solid fa-trash-can"></i></button>
+                </td>
+            </tr>`;
+        }).join('');
+    }
+
+    renderPagination(filtered.length, totalPages);
+}
+
+function renderPagination(totalItems, totalPages) {
+    const bar = document.getElementById('locPaginationBar');
+    if (!bar) return;
+    const from = totalItems === 0 ? 0 : (currentLocPage - 1) * locPageSize + 1;
+    const to = Math.min(totalItems, currentLocPage * locPageSize);
+
+    let btns = '';
+    btns += `<button class="btn btn-xs btn-outline-secondary" ${currentLocPage <= 1 ? 'disabled' : ''} onclick="goLocPage(${currentLocPage - 1})"><i class="fa-solid fa-chevron-left"></i></button>`;
+    const startP = Math.max(1, currentLocPage - 2);
+    const endP = Math.min(totalPages, startP + 4);
+    for (let p = startP; p <= endP; p++) {
+        btns += `<button class="btn btn-xs ${p === currentLocPage ? 'btn-primary' : 'btn-outline-secondary'}" onclick="goLocPage(${p})">${p}</button>`;
+    }
+    btns += `<button class="btn btn-xs btn-outline-secondary" ${currentLocPage >= totalPages ? 'disabled' : ''} onclick="goLocPage(${currentLocPage + 1})"><i class="fa-solid fa-chevron-right"></i></button>`;
+
+    bar.innerHTML = `
+        <div class="text-xs text-muted">แสดง ${formatMoney(from)}–${formatMoney(to)} จากทั้งหมด ${formatMoney(totalItems)} รายการ</div>
+        <div class="d-flex gap-1">${btns}</div>
+    `;
+}
+
+function goLocPage(p) {
+    currentLocPage = p;
+    renderLocationsTable();
+}
+
+// ====================================================
+// EXCEL PARSING & IMPORT (แผนที่ภาษี)
+// รองรับหัวคอลัมน์: บ้านเลขที่ | หมู่ | ตำบล | ค่าพิกัด lat lon (หรือแยก lat / lon)
+// ====================================================
+function parseLatLonPair(rawCoord, rawLat, rawLon) {
+    let lat = NaN;
+    let lng = NaN;
+
+    if (rawCoord !== undefined && rawCoord !== null && String(rawCoord).trim() !== '') {
+        const matches = String(rawCoord).match(/-?\d+(?:\.\d+)?/g);
+        if (matches && matches.length >= 2) {
+            lat = parseFloat(matches[0]);
+            lng = parseFloat(matches[1]);
+        }
+    }
+
+    if ((isNaN(lat) || isNaN(lng)) && rawLat !== undefined && rawLon !== undefined) {
+        lat = parseFloat(String(rawLat).replace(/[^\d.\-]/g, ''));
+        lng = parseFloat(String(rawLon).replace(/[^\d.\-]/g, ''));
+    }
+
+    if (isNaN(lat) || isNaN(lng)) return null;
+
+    // Auto-swap หากไฟล์สลับเอา Lon ขึ้นก่อน Lat (สำหรับประเทศไทย Lat ~ 5..21, Lon ~ 97..106)
+    if (Math.abs(lat) > 90 && Math.abs(lng) <= 90) {
+        const tmp = lat; lat = lng; lng = tmp;
+    } else if (lat > 50 && lng < 40) {
+        const tmp = lat; lat = lng; lng = tmp;
+    }
+
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+    return { lat, lng };
+}
+
+function getColumnValue(row, aliases) {
+    const keys = Object.keys(row);
+    for (const alias of aliases) {
+        const normAlias = alias.toLowerCase().replace(/\s+/g, '');
+        for (const k of keys) {
+            const normK = String(k).toLowerCase().replace(/\s+/g, '');
+            if (normK === normAlias || normK.includes(normAlias)) {
+                return row[k];
+            }
+        }
+    }
+    return undefined;
+}
+
+function handleTaxMapExcelUpload(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async function(evt) {
+        try {
+            const data = new Uint8Array(evt.target.result);
+            const workbook = XLSX.read(data, { type: 'array' });
+            const sheet = workbook.Sheets[workbook.SheetNames[0]];
+            const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+
+            document.getElementById('taxMapExcelInput').value = '';
+
+            if (!rows || rows.length === 0) {
+                Swal.fire('ไม่พบข้อมูล', 'ไฟล์ Excel ไม่มีข้อมูลแถวสำหรับนำเข้า', 'warning');
+                return;
+            }
+
+            const defaultSub = getDefaultWasteSubdistrict();
+            const parsed = [];
+            let skipped = 0;
+
+            rows.forEach(row => {
+                const rawHouse = getColumnValue(row, ['บ้านเลขที่', 'เลขที่บ้าน', 'house_no', 'houseno']);
+                const rawMoo = getColumnValue(row, ['หมู่ที่', 'หมู่', 'ม.', 'moo']);
+                const rawSub = getColumnValue(row, ['ตำบล', 'ต.', 'แขวง', 'subdistrict', 'tambon']);
+                const rawCoord = getColumnValue(row, ['ค่าพิกัดlatlon', 'ค่าพิกัด', 'พิกัดlatlon', 'latlon', 'lat,lon', 'พิกัด', 'coordinates', 'coord']);
+                const rawLat = getColumnValue(row, ['ละติจูด', 'latitude', 'lat']);
+                const rawLon = getColumnValue(row, ['ลองจิจูด', 'longitude', 'lon', 'lng']);
+
+                const houseNo = normalizeHouseNo(rawHouse);
+                const moo = normalizeMoo(rawMoo);
+                const subdistrict = normalizeSubdistrict(rawSub || defaultSub);
+                const coords = parseLatLonPair(rawCoord, rawLat, rawLon);
+
+                if (!houseNo || !coords) {
+                    skipped++;
+                    return;
+                }
+
+                parsed.push({
+                    house_no: houseNo,
+                    moo: moo,
+                    subdistrict: subdistrict,
+                    lat: coords.lat,
+                    lng: coords.lng,
+                    source: 'tax_map_excel'
+                });
+            });
+
+            if (parsed.length === 0) {
+                Swal.fire(
+                    'อ่านข้อมูลไม่สำเร็จ',
+                    'ไม่พบแถวที่มี บ้านเลขที่ และ ค่าพิกัด lat lon ที่ถูกต้อง<br><small class="text-muted">กรุณาตรวจสอบหัวคอลัมน์: บ้านเลขที่, หมู่, ตำบล, ค่าพิกัด lat lon</small>',
+                    'error'
+                );
+                return;
+            }
+
+            // คำนวณจำนวนที่จะเชื่อมโยงกับทะเบียนลูกค้าล่วงหน้าเพื่อแสดงใน Preview
+            const custIndex = buildCustomerAddressIndex();
+            const uniqueKeys = new Set();
+            let previewLinked = 0;
+            parsed.forEach(p => {
+                const k = makeHouseLocationKey(p.house_no, p.moo, p.subdistrict);
+                if (!uniqueKeys.has(k)) {
+                    uniqueKeys.add(k);
+                    if (custIndex.has(k)) previewLinked++;
+                }
+            });
+
+            const previewRowsHtml = parsed.slice(0, 6).map(p => {
+                const matched = custIndex.get(makeHouseLocationKey(p.house_no, p.moo, p.subdistrict));
+                return `<tr>
+                    <td class="fw-bold">${escapeHtml(p.house_no)}</td>
+                    <td class="text-center">${escapeHtml(p.moo || '-')}</td>
+                    <td>${escapeHtml(p.subdistrict)}</td>
+                    <td class="font-monospace" style="font-size:0.72rem;">${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}</td>
+                    <td>${matched ? `<span class="badge bg-success">ตรงกับลูกค้า (${escapeHtml(matched[0].name)})</span>` : `<span class="badge bg-secondary">ยังไม่เชื่อมโยง</span>`}</td>
+                </tr>`;
+            }).join('');
+
+            const res = await Swal.fire({
+                title: 'ยืนยันนำเข้าตำแหน่งบ้านเลขที่ (แผนที่ภาษี)',
+                width: 740,
+                html: `
+                    <div class="text-start">
+                        <div class="row g-2 mb-3 text-center">
+                            <div class="col-4"><div class="p-2 rounded bg-light border"><div class="fw-bold text-primary fs-5">${formatMoney(uniqueKeys.size)}</div><div class="text-xs text-muted">ตำแหน่งที่จะนำเข้า</div></div></div>
+                            <div class="col-4"><div class="p-2 rounded bg-success bg-opacity-10 border border-success-subtle"><div class="fw-bold text-success fs-5">${formatMoney(previewLinked)}</div><div class="text-xs text-success">ตรงกับทะเบียนลูกค้า</div></div></div>
+                            <div class="col-4"><div class="p-2 rounded bg-warning bg-opacity-10 border border-warning-subtle"><div class="fw-bold text-warning fs-5">${formatMoney(uniqueKeys.size - previewLinked)}</div><div class="text-xs text-muted">ยังไม่เชื่อมโยงลูกค้า</div></div></div>
+                        </div>
+                        ${skipped > 0 ? `<div class="text-xs text-danger mb-2"><i class="fa-solid fa-triangle-exclamation me-1"></i>ข้ามแถวที่ไม่มีบ้านเลขที่หรือพิกัดไม่สมบูรณ์ ${skipped} แถว</div>` : ''}
+                        <div class="table-responsive border rounded mb-3" style="max-height:210px;">
+                            <table class="table table-sm table-striped mb-0 text-xs">
+                                <thead class="table-light"><tr><th>บ้านเลขที่</th><th class="text-center">หมู่</th><th>ตำบล</th><th>ค่าพิกัด (Lat, Lon)</th><th>ผลการเทียบลูกค้า</th></tr></thead>
+                                <tbody>${previewRowsHtml}</tbody>
+                            </table>
+                        </div>
+                        <div class="form-check text-xs">
+                            <input class="form-check-input" type="checkbox" id="chkOverwriteCustomerCoords">
+                            <label class="form-check-label" for="chkOverwriteCustomerCoords">
+                                อัปเดตพิกัดทับของเดิมในทะเบียนลูกค้าด้วย (ถ้าไม่ติ๊ก ระบบจะเติมพิกัดให้เฉพาะลูกค้าที่ยังไม่มีพิกัด เพื่อไม่ทับตำแหน่งที่เคยปรับแก้ไว้ในทะเบียนลูกค้า)
+                            </label>
+                        </div>
+                    </div>
+                `,
+                showCancelButton: true,
+                confirmButtonText: '<i class="fa-solid fa-cloud-arrow-up me-1"></i>นำเข้าและเชื่อมโยงฐานข้อมูล',
+                cancelButtonText: 'ยกเลิก',
+                confirmButtonColor: '#057a55'
+            });
+
+            if (!res.isConfirmed) return;
+            const overwriteCustomerCoords = document.getElementById('chkOverwriteCustomerCoords')?.checked || false;
+
+            Swal.fire({ title: 'กำลังนำเข้าและเชื่อมโยงกับทะเบียนลูกค้า...', html: '<div id="syncProgressMsg">กรุณารอสักครู่...</div>', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+
+            const summary = await bulkImportHouseLocationsDB(parsed, {
+                overwriteCustomerCoords,
+                onProgress: (msg) => {
+                    const el = document.getElementById('syncProgressMsg');
+                    if (el) el.textContent = msg;
+                }
+            });
+            updateTableMissingBanner();
+            populateFilterDropdowns();
+            renderLocationsTable();
+
+            Swal.fire({
+                title: 'นำเข้าและเชื่อมโยงสำเร็จ!',
+                html: `
+                    <div class="text-start bg-light p-3 rounded-3 border text-sm">
+                        <div><i class="fa-solid fa-map-pin text-primary me-2"></i>นำเข้าทะเบียนตำแหน่งทั้งหมด: <b>${formatMoney(summary.importedCount)}</b> หลัง</div>
+                        <div class="mt-1"><i class="fa-solid fa-link text-success me-2"></i>เชื่อมโยงกับทะเบียนลูกค้าแล้ว: <b class="text-success">${formatMoney(summary.linkedCount)}</b> หลัง</div>
+                        <div class="mt-1"><i class="fa-solid fa-link-slash text-muted me-2"></i>ยังไม่เชื่อมโยงลูกค้า: <b>${formatMoney(summary.unlinkedCount)}</b> หลัง</div>
+                        <div class="mt-1"><i class="fa-solid fa-map-location-dot text-info me-2"></i>อัปเดตพิกัดเข้าทะเบียนลูกค้า: <b>${formatMoney(summary.customersUpdated)}</b> ราย</div>
+                    </div>
+                `,
+                icon: 'success',
+                confirmButtonColor: '#057a55'
+            });
+        } catch (err) {
+            console.error(err);
+            updateTableMissingBanner();
+            Swal.fire('เกิดข้อผิดพลาดในการนำเข้า', err.message || 'กรุณาตรวจสอบว่าสร้างตาราง waste_house_locations ใน Supabase แล้วหรือยัง', 'error');
+        }
+    };
+    reader.readAsArrayBuffer(file);
+}
+
+function downloadHouseLocTemplate() {
+    const sub = getDefaultWasteSubdistrict();
+    const sample = [
+        { 'บ้านเลขที่': '123/1', 'หมู่': '1', 'ตำบล': sub, 'ค่าพิกัด lat lon': '16.432150, 102.785120' },
+        { 'บ้านเลขที่': '123/2', 'หมู่': '1', 'ตำบล': sub, 'ค่าพิกัด lat lon': '16.432480, 102.785640' }
+    ];
+    const ws = XLSX.utils.json_to_sheet(sample);
+    ws['!cols'] = [{ wch: 16 }, { wch: 10 }, { wch: 18 }, { wch: 28 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'ตำแหน่งบ้านเลขที่');
+    XLSX.writeFile(wb, 'เทมเพลต_ทะเบียนตำแหน่งบ้านเลขที่_แผนที่ภาษี.xlsx');
+}
+
+function exportHouseLocationsExcel() {
+    const rows = getFilteredLocations();
+    if (rows.length === 0) {
+        Swal.fire('ไม่มีข้อมูล', 'ไม่มีรายการตำแหน่งสำหรับส่งออก', 'info');
+        return;
+    }
+    const exportData = rows.map(l => ({
+        'บ้านเลขที่': l.house_no || '',
+        'หมู่': l.moo || '',
+        'ตำบล': l.subdistrict || '',
+        'ค่าพิกัด lat lon': `${Number(l.lat).toFixed(6)}, ${Number(l.lng).toFixed(6)}`,
+        'ละติจูด (Lat)': l.lat,
+        'ลองจิจูด (Lon)': l.lng,
+        'สถานะเชื่อมโยงทะเบียนลูกค้า': l.is_linked ? 'เชื่อมโยงแล้ว' : 'ยังไม่เชื่อมโยง',
+        'รหัสลูกค้าที่เชื่อมโยง': l.linked_customer_id || '',
+        'ชื่อเจ้าบ้านที่เชื่อมโยง': l.linked_customer_name || ''
+    }));
+    const ws = XLSX.utils.json_to_sheet(exportData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'ทะเบียนตำแหน่งบ้านเลขที่');
+    XLSX.writeFile(wb, 'ทะเบียนตำแหน่งบ้านเลขที่_เชื่อมโยงลูกค้า.xlsx');
+    showToast(`ส่งออก Excel สำเร็จ (${rows.length} รายการ)`, 'success');
+}
+
+async function runSyncWithCustomers() {
+    const res = await Swal.fire({
+        title: 'ซิงค์เชื่อมโยงทะเบียนตำแหน่งกับทะเบียนลูกค้า?',
+        html: `
+            <div class="text-sm text-muted mb-3">ระบบจะตรวจสอบบ้านเลขที่ หมู่ และตำบล ระหว่างฐานข้อมูลทะเบียนตำแหน่งกับทะเบียนลูกค้าทั้งหมด แล้วอัปเดตสถานะ <b>เชื่อมโยงแล้ว / ยังไม่เชื่อมโยง</b> ในฐานข้อมูล Supabase</div>
+            <div class="form-check text-start text-xs bg-light p-2 rounded border">
+                <input class="form-check-input ms-0 me-2" type="checkbox" id="chkSyncOverwrite">
+                <label class="form-check-label" for="chkSyncOverwrite">อัปเดตพิกัดทับของเดิมในทะเบียนลูกค้าด้วย (หากไม่ติ๊กจะเติมให้เฉพาะลูกค้าที่ยังไม่มีพิกัด)</label>
+            </div>
+        `,
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonText: '<i class="fa-solid fa-link me-1"></i>เริ่มซิงค์ข้อมูล',
+        cancelButtonText: 'ยกเลิก',
+        confirmButtonColor: '#1a56db'
+    });
+    if (!res.isConfirmed) return;
+
+    const overwriteCustomerCoords = document.getElementById('chkSyncOverwrite')?.checked || false;
+    Swal.fire({ title: 'กำลังซิงค์ข้อมูลกับฐานข้อมูล...', html: '<div id="syncProgressMsg">กำลังเตรียมข้อมูล...</div>', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    try {
+        const result = await syncAllHouseLocationsWithCustomers({
+            overwriteCustomerCoords,
+            onProgress: (msg) => {
+                const el = document.getElementById('syncProgressMsg');
+                if (el) el.textContent = msg;
+            }
+        });
+        populateFilterDropdowns();
+        renderLocationsTable();
+        Swal.fire({
+            title: 'ซิงค์ข้อมูลเสร็จสิ้น!',
+            html: `
+                <div class="text-start bg-light p-3 rounded-3 border text-sm">
+                    <div>ตำแหน่งทั้งหมด: <b>${formatMoney(result.totalLocations)}</b> หลัง</div>
+                    <div>เชื่อมโยงทะเบียนลูกค้าแล้ว: <b class="text-success">${formatMoney(result.linkedCount)}</b> หลัง</div>
+                    <div>ยังไม่เชื่อมโยง: <b>${formatMoney(result.unlinkedCount)}</b> หลัง</div>
+                    <div>อัปเดตสถานะในทะเบียนตำแหน่ง: <b>${formatMoney(result.locationsUpdated)}</b> รายการ</div>
+                    <div>เติมพิกัดให้ทะเบียนลูกค้า: <b>${formatMoney(result.customersUpdated)}</b> ราย</div>
+                </div>
+            `,
+            icon: 'success',
+            confirmButtonColor: '#057a55'
+        });
+    } catch (err) {
+        console.error(err);
+        Swal.fire('เกิดข้อผิดพลาด', err.message || 'ไม่สามารถซิงค์ข้อมูลได้', 'error');
+    }
+}
+
+// ====================================================
+// ADD / EDIT MODAL WITH MAP PICKER
+// ====================================================
+function initLocModalMap(lat, lng) {
+    const startLat = !isNaN(parseFloat(lat)) ? parseFloat(lat) : 16.4322;
+    const startLng = !isNaN(parseFloat(lng)) ? parseFloat(lng) : 102.7850;
+
+    if (!locModalMap) {
+        locModalMap = L.map('locModalMap').setView([startLat, startLng], 15);
+        L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', { maxZoom: 20, attribution: '&copy; Google' }).addTo(locModalMap);
+        locModalMarker = L.marker([startLat, startLng], { draggable: true }).addTo(locModalMap);
+
+        const updateInputsFromLatLng = (pos) => {
+            document.getElementById('locLat').value = pos.lat.toFixed(6);
+            document.getElementById('locLng').value = pos.lng.toFixed(6);
+            document.getElementById('locCoordPaste').value = `${pos.lat.toFixed(6)}, ${pos.lng.toFixed(6)}`;
+        };
+
+        locModalMarker.on('dragend', () => updateInputsFromLatLng(locModalMarker.getLatLng()));
+        locModalMap.on('click', (e) => {
+            locModalMarker.setLatLng(e.latlng);
+            updateInputsFromLatLng(e.latlng);
+        });
+    }
+
+    setTimeout(() => {
+        locModalMap.invalidateSize();
+        const pos = new L.LatLng(startLat, startLng);
+        locModalMap.setView(pos, !isNaN(parseFloat(lat)) ? 17 : 14);
+        locModalMarker.setLatLng(pos);
+    }, 280);
+}
+
+function handleCoordPasteInput(val) {
+    const pair = parseLatLonPair(val);
+    if (!pair) return;
+    document.getElementById('locLat').value = pair.lat.toFixed(6);
+    document.getElementById('locLng').value = pair.lng.toFixed(6);
+    syncModalMapFromInputs();
+}
+
+function syncModalMapFromInputs() {
+    const lat = parseFloat(document.getElementById('locLat').value);
+    const lng = parseFloat(document.getElementById('locLng').value);
+    if (!isNaN(lat) && !isNaN(lng) && locModalMap && locModalMarker) {
+        const pos = new L.LatLng(lat, lng);
+        locModalMap.setView(pos, 17);
+        locModalMarker.setLatLng(pos);
+    }
+}
+
+function useCurrentGpsForLocModal() {
+    if (!navigator.geolocation) {
+        showToast('เบราว์เซอร์ไม่รองรับ GPS', 'warning');
+        return;
+    }
+    navigator.geolocation.getCurrentPosition(pos => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        document.getElementById('locLat').value = lat.toFixed(6);
+        document.getElementById('locLng').value = lng.toFixed(6);
+        document.getElementById('locCoordPaste').value = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+        syncModalMapFromInputs();
+    }, () => showToast('ไม่สามารถดึงพิกัดปัจจุบันได้', 'danger'));
+}
+
+function previewLinkedCustomerInModal() {
+    const box = document.getElementById('locModalMatchPreview');
+    if (!box) return;
+    const h = document.getElementById('locHouseNo').value;
+    const m = document.getElementById('locMoo').value;
+    const s = document.getElementById('locSubdistrict').value;
+    if (!normalizeHouseNo(h)) { box.innerHTML = ''; return; }
+
+    const idx = buildCustomerAddressIndex();
+    const matched = idx.get(makeHouseLocationKey(h, m, s));
+    if (matched && matched.length > 0) {
+        const names = matched.map(c => `${c.name} (${c.id})`).join(', ');
+        box.innerHTML = `<div class="alert alert-success py-1.5 px-3 mb-0 text-xs"><i class="fa-solid fa-link me-1"></i>ตรงกับทะเบียนลูกค้า: <b>${escapeHtml(names)}</b> (เมื่อบันทึกจะอัปเดตพิกัดให้ลูกค้าโดยอัตโนมัติ)</div>`;
+    } else {
+        box.innerHTML = `<div class="alert alert-secondary py-1.5 px-3 mb-0 text-xs"><i class="fa-solid fa-link-slash me-1"></i>ยังไม่พบข้อมูลที่ตรงกันในทะเบียนลูกค้า (สถานะ: ยังไม่เชื่อมโยง)</div>`;
+    }
+}
+
+function openLocationModal(id = null) {
+    document.getElementById('locationForm').reset();
+    document.getElementById('editLocId').value = '';
+    document.getElementById('locSubdistrict').value = getDefaultWasteSubdistrict();
+
+    let lat = null, lng = null;
+    if (id) {
+        const loc = (getWasteHouseLocations() || []).find(x => x.id === id);
+        if (!loc) return;
+        document.getElementById('locModalTitle').innerHTML = '<i class="fa-solid fa-pen text-warning me-2"></i>แก้ไขตำแหน่งบ้านเลขที่';
+        document.getElementById('editLocId').value = loc.id;
+        document.getElementById('locHouseNo').value = loc.house_no || '';
+        document.getElementById('locMoo').value = loc.moo || '';
+        document.getElementById('locSubdistrict').value = loc.subdistrict || getDefaultWasteSubdistrict();
+        lat = loc.lat;
+        lng = loc.lng;
+        document.getElementById('locLat').value = Number(lat).toFixed(6);
+        document.getElementById('locLng').value = Number(lng).toFixed(6);
+        document.getElementById('locCoordPaste').value = `${Number(lat).toFixed(6)}, ${Number(lng).toFixed(6)}`;
+    } else {
+        document.getElementById('locModalTitle').innerHTML = '<i class="fa-solid fa-location-crosshairs text-primary me-2"></i>เพิ่มตำแหน่งบ้านเลขที่ใหม่';
+    }
+
+    previewLinkedCustomerInModal();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('locationModal')).show();
+    initLocModalMap(lat, lng);
+}
+
+async function saveLocationForm(e) {
+    e.preventDefault();
+    const payload = {
+        id: document.getElementById('editLocId').value || undefined,
+        house_no: document.getElementById('locHouseNo').value,
+        moo: document.getElementById('locMoo').value,
+        subdistrict: document.getElementById('locSubdistrict').value,
+        lat: document.getElementById('locLat').value,
+        lng: document.getElementById('locLng').value,
+        source: 'manual'
+    };
+
+    Swal.fire({ title: 'กำลังบันทึกตำแหน่ง...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    try {
+        const saved = await saveWasteHouseLocationDB(payload);
+        bootstrap.Modal.getInstance(document.getElementById('locationModal'))?.hide();
+        updateTableMissingBanner();
+        populateFilterDropdowns();
+        renderLocationsTable();
+        Swal.close();
+        showToast(
+            saved.is_linked
+                ? `บันทึกตำแหน่งและซิงค์เข้าทะเบียนลูกค้า (${saved.linked_customer_name}) เรียบร้อยแล้ว`
+                : 'บันทึกตำแหน่งบ้านเลขที่เรียบร้อยแล้ว',
+            'success'
+        );
+    } catch (err) {
+        console.error(err);
+        updateTableMissingBanner();
+        Swal.fire('เกิดข้อผิดพลาด', err.message || 'ไม่สามารถบันทึกตำแหน่งได้', 'error');
+    }
+}
+
+async function confirmDeleteLocation(id) {
+    const loc = (getWasteHouseLocations() || []).find(x => x.id === id);
+    const label = loc ? `บ้านเลขที่ ${loc.house_no} หมู่ ${loc.moo} ต.${loc.subdistrict}` : id;
+    const res = await Swal.fire({
+        title: 'ยืนยันการลบตำแหน่ง?',
+        html: `ต้องการลบ <b>${escapeHtml(label)}</b> ออกจากทะเบียนตำแหน่งบ้านเลขที่หรือไม่?`,
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#dc2626',
+        confirmButtonText: 'ลบตำแหน่ง',
+        cancelButtonText: 'ยกเลิก'
+    });
+    if (!res.isConfirmed) return;
+
+    Swal.fire({ title: 'กำลังลบ...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    try {
+        await deleteWasteHouseLocationDB(id);
+        populateFilterDropdowns();
+        renderLocationsTable();
+        Swal.close();
+        showToast('ลบตำแหน่งบ้านเลขที่เรียบร้อยแล้ว', 'success');
+    } catch (err) {
+        console.error(err);
+        Swal.fire('เกิดข้อผิดพลาด', err.message || 'ไม่สามารถลบได้', 'error');
+    }
+}
+</script>
+</body>
+</html>

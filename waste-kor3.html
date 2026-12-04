@@ -453,10 +453,17 @@
                 await Promise.all([
                     fetchWasteFeeTypes(),
                     fetchWasteCustomers(),
-                    fetchMonthlyStatus()
+                    fetchMonthlyStatus(),
+                    typeof fetchWastePayments === 'function' ? fetchWastePayments() : Promise.resolve(),
+                    typeof fetchWasteExemptions === 'function' ? fetchWasteExemptions() : Promise.resolve()
                 ]);
                 initYearSelector();
                 renderKor3();
+
+                window.addEventListener('waste:realtime-updated', () => {
+                    renderKor3();
+                });
+
                 Swal.close();
             } catch (error) {
                 console.error("Error during initialization:", error);
@@ -552,7 +559,7 @@
             const keys = indices.map(i => WASTE_MONTH_KEYS[i]);
             const labelFull = s === e
                 ? `เดือน${KOR3_FULL_MONTHS[s]}`
-                : (s === 0 && e === 11 ? 'ทั้งปีงบประมาณ (ต.ค. - ก.ย.)' : `เดือน${KOR3_FULL_MONTHS[s]} - ${KOR3_FULL_MONTHS[e]}`);
+                : (s === 0 && e === 11 ? 'ทั้งปีงบประมาณ' : `เดือน${KOR3_FULL_MONTHS[s]} - ${KOR3_FULL_MONTHS[e]}`);
             const labelShort = s === e
                 ? WASTE_MONTHS[s]
                 : `${WASTE_MONTHS[s]} - ${WASTE_MONTHS[e]}`;
@@ -1053,8 +1060,9 @@
                     monthSumsFee[i] += monthFee;
                     monthSumsPaid[i] += paidAmt;
                     
+                    const paidDisplay = paidAmt > 0 ? paidAmt : '';
                     rowHtml += `<td style="text-align:center;">${monthFee}</td>
-                                <td style="text-align:center;">${paidAmt}</td>`;
+                                <td style="text-align:center;">${paidDisplay}</td>`;
                 });
                 rowHtml += '</tr>';
                 return rowHtml;
@@ -1064,7 +1072,7 @@
                 <td colspan="3" style="text-align:right; padding-right:10px;">รวมทั้งหมด</td>`;
             WASTE_MONTH_KEYS.forEach((mk, i) => {
                 tfootHtml += `<td style="text-align:center;">${monthSumsFee[i]}</td>
-                              <td style="text-align:center;">${monthSumsPaid[i]}</td>`;
+                              <td style="text-align:center;">${monthSumsPaid[i] > 0 ? monthSumsPaid[i] : ''}</td>`;
             });
             tfootHtml += '</tr>';
 
@@ -1181,7 +1189,7 @@
                     monthSumsPaid[i] += paidAmt;
                     
                     rowData.push(monthFee);
-                    rowData.push(paidAmt);
+                    rowData.push(paidAmt > 0 ? paidAmt : "");
                 });
                 dataArray.push(rowData);
             });
@@ -1190,7 +1198,7 @@
             const footerRow = ["รวมทั้งหมด", "", ""];
             for(let i=0; i<12; i++) {
                 footerRow.push(monthSumsFee[i]);
-                footerRow.push(monthSumsPaid[i]);
+                footerRow.push(monthSumsPaid[i] > 0 ? monthSumsPaid[i] : "");
             }
             dataArray.push(footerRow);
 

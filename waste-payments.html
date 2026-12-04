@@ -198,6 +198,7 @@ document.addEventListener('DOMContentLoaded', async function() {
             fetchWasteFeeTypes(),
             fetchWasteCustomers(),
             fetchWastePayments(),
+            typeof fetchWasteExemptions === 'function' ? fetchWasteExemptions() : Promise.resolve(),
             fetchMonthlyStatus(),
             fetchWasteStaff(),
             refreshOnlinePayments()
@@ -259,6 +260,20 @@ document.addEventListener('DOMContentLoaded', async function() {
         console.error(e);
         Swal.close();
     }
+
+    // 2. Listen for Realtime Database Updates across all devices
+    window.addEventListener('waste:realtime-updated', function(e) {
+        const table = e.detail && e.detail.table ? e.detail.table : 'all';
+        if (table === 'garbage_payment_transactions' || table === 'all') {
+            refreshOnlinePayments();
+        }
+        if (selectedCustomer && selectedCustomer.id) {
+            selectCustomer(selectedCustomer.id, selectedYear, true);
+        }
+        if (document.getElementById('walkInSearch') && document.getElementById('walkInSearch').value) {
+            searchWalkIn();
+        }
+    });
 });
 
 function getLoggedInCollectorInfo() {
@@ -544,21 +559,57 @@ function getCurrentFiscalYear() {
 let selectedYear = getCurrentFiscalYear();
 let selectedWalkInMonths = {};
 
-function toggleWalkInMonth(cb) {
+function purgePaidAndExemptedFromSelection(customerId) {
+    if (!customerId || !selectedWalkInMonths) return;
+    const ms = getMonthlyStatus();
+    const custMs = ms[customerId] || {};
+    Object.keys(selectedWalkInMonths).forEach(uniqueKey => {
+        const item = selectedWalkInMonths[uniqueKey];
+        if (!item) {
+            delete selectedWalkInMonths[uniqueKey];
+            return;
+        }
+        const st = (custMs[item.year] || {})[item.key];
+        if (st === 'paid' || st === 'exempted') {
+            delete selectedWalkInMonths[uniqueKey];
+        }
+    });
+}
+
+function toggleWalkInMonth(cb, skipCalc = false) {
+    if (!selectedCustomer || !cb) return;
     const key = cb.getAttribute('data-key');
     const year = cb.getAttribute('data-year');
+    const statusAttr = cb.getAttribute('data-status');
     const uniqueKey = `${key}-${year}`;
+    const cardLabel = cb.closest('label');
+
+    if (cb.disabled || statusAttr === 'paid' || statusAttr === 'exempted') {
+        delete selectedWalkInMonths[uniqueKey];
+        if (statusAttr === 'exempted') cb.checked = false;
+        if (!skipCalc) calcTotal();
+        return;
+    }
+
     if (cb.checked) {
+        const feeAttr = parseFloat(cb.getAttribute('data-fee'));
+        const liveFee = !isNaN(feeAttr)
+            ? feeAttr
+            : (typeof getFeeForMonth === 'function'
+                ? Number(getFeeForMonth(selectedCustomer.id, key, year) || 0)
+                : Number(selectedCustomer.fee || 0));
         selectedWalkInMonths[uniqueKey] = {
             key: key,
             year: year,
-            fee: parseFloat(cb.getAttribute('data-fee')),
+            fee: liveFee,
             label: cb.value
         };
+        if (cardLabel) cardLabel.classList.add('bg-danger', 'bg-opacity-10');
     } else {
         delete selectedWalkInMonths[uniqueKey];
+        if (cardLabel) cardLabel.classList.remove('bg-danger', 'bg-opacity-10');
     }
-    calcTotal();
+    if (!skipCalc) calcTotal();
 }
 
 function setPaymentMode(mode) {
@@ -568,7 +619,7 @@ function setPaymentMode(mode) {
         if (mode === 'regular') selectedYear = String(cy);
         else if (mode === 'advance') selectedYear = String(cy + 1);
         else if (mode === 'past') selectedYear = String(cy - 1);
-        selectCustomer(selectedCustomer.id, selectedYear);
+        selectCustomer(selectedCustomer.id, selectedYear, true);
     }
 }
 
@@ -591,7 +642,7 @@ function addNewFiscalYear() {
                 showToast(`เพิ่มปีงบประมาณ ${newYear} แล้ว`, 'success');
                 if (selectedCustomer) {
                     paymentMode = 'advance'; // Auto switch to advance mode
-                    selectCustomer(selectedCustomer.id, newYear);
+                    selectCustomer(selectedCustomer.id, newYear, true);
                 }
             }
         }
@@ -624,21 +675,40 @@ function searchWalkIn() {
     `).join('') || '<div class="text-center text-muted py-3">ไม่พบลูกค้า</div>';
 }
 
-function selectCustomer(id, year = null) {
+function selectCustomer(id, year = null, skipRemoteSync = false) {
     if (selectedCustomer && selectedCustomer.id !== id) {
         pendingOnlineTransactionId = null;
         selectedWalkInMonths = {};
     }
-    selectedCustomer = getWasteCustomers().find(c => c.id === id);
+    selectedCustomer = typeof getCustomerByIdFast === 'function'
+        ? getCustomerByIdFast(id)
+        : getWasteCustomers().find(c => c.id === id);
     if (!selectedCustomer) return;
+
+    // ดึงข้อมูลล่าสุดของลูกค้ารายนี้จากฐานข้อมูล Supabase แบบ Background โดยไม่กระตุกหน้าจอขณะกำลังคลิก
+    if (!skipRemoteSync && typeof syncCustomerRealtimeData === 'function') {
+        const prevStatusJson = JSON.stringify((getMonthlyStatus()[id] || {})[selectedYear || getCurrentFiscalYear()] || {});
+        const prevFee = selectedCustomer.fee;
+        syncCustomerRealtimeData(id).then((updatedCust) => {
+            if (selectedCustomer && selectedCustomer.id === id) {
+                const nextStatusJson = JSON.stringify((getMonthlyStatus()[id] || {})[selectedYear] || {});
+                const nextFee = updatedCust ? updatedCust.fee : selectedCustomer.fee;
+                // Re-render เฉพาะกรณีที่ข้อมูลจากฐานข้อมูลมีการเปลี่ยนแปลงจากที่แสดงอยู่เท่านั้น
+                if (prevStatusJson !== nextStatusJson || prevFee !== nextFee) {
+                    selectCustomer(id, selectedYear, true);
+                }
+            }
+        }).catch(() => {});
+    }
+
+    // ล้างเดือนที่ชำระแล้วหรือยกเว้นแล้วออกจากตัวแปรที่เลือกค้างไว้เสมอ
+    purgePaidAndExemptedFromSelection(id);
     
     const cyStr = getCurrentFiscalYear();
     const cy = parseInt(cyStr);
     
     const ms = getMonthlyStatus();
     const customerStatus = ms[id] || {};
-    
-
     
     const customYears = getWasteData('customYears');
     const yearSet = new Set([String(cy-1), cyStr, String(cy+1), ...customYears]);
@@ -688,9 +758,13 @@ function selectCustomer(id, year = null) {
     WASTE_MONTH_KEYS.forEach((mk, i) => {
         const isPaid = status[mk] === 'paid';
         const isExempted = status[mk] === 'exempted';
+        const uniqueKey = `${mk}-${selectedYear}`;
+        if (isPaid || isExempted) {
+            delete selectedWalkInMonths[uniqueKey];
+        }
         // oct(0), nov(1), dec(2) belong to the previous calendar year
         const calYear = i < 3 ? String(fyNum - 1) : selectedYear;
-        let monthFee = typeof getFeeForMonth === 'function' ? getFeeForMonth(selectedCustomer.id, mk, selectedYear) : selectedCustomer.fee;
+        let monthFee = typeof getFeeForMonth === 'function' ? Number(getFeeForMonth(selectedCustomer.id, mk, selectedYear) || 0) : Number(selectedCustomer.fee || 0);
         if (isExempted) monthFee = 0;
         allMonths.push({key:mk, label:WASTE_MONTHS[i], yearSuffix: calYear.substring(2), isPaid: isPaid, isExempted: isExempted, fee: monthFee});
     });
@@ -741,10 +815,10 @@ function selectCustomer(id, year = null) {
         <div class="d-flex justify-content-between align-items-center mb-3">
             <div class="d-flex align-items-center gap-2">
                 <h6 class="fw-bold mb-0">เลือกเดือนที่ชำระ:</h6>
-                ${allMonths.some(m => !m.isPaid && !m.isExempted) ? `<button class="btn btn-sm btn-light py-0 px-2 text-primary fw-semibold" style="font-size:0.75rem;" onclick="selectAllMonths()">เลือกทั้งหมด</button>` : ''}
+                ${allMonths.some(m => !m.isPaid && !m.isExempted) ? `<button type="button" class="btn btn-sm btn-light py-0 px-2 text-primary fw-semibold" style="font-size:0.75rem;" onclick="selectAllMonths()">เลือกทั้งหมด</button>` : ''}
             </div>
             <div class="d-flex gap-2">
-                <select class="form-select form-select-sm w-auto fw-semibold" id="fiscalYearSelect" onchange="selectCustomer('${id}', this.value)" ${paymentMode==='regular'?'disabled':''}>
+                <select class="form-select form-select-sm w-auto fw-semibold" id="fiscalYearSelect" onchange="selectCustomer('${id}', this.value, true)" ${paymentMode==='regular'?'disabled':''}>
                     ${yearOptions}
                 </select>
                 <button class="btn btn-sm btn-outline-primary" onclick="addNewFiscalYear()" title="เพิ่มปีงบประมาณ"><i class="fa-solid fa-plus"></i></button>
@@ -754,7 +828,8 @@ function selectCustomer(id, year = null) {
         <div class="row g-2 mb-3" id="monthCheckboxes">
             ${allMonths.map(m => {
                 const uniqueKey = `${m.key}-${selectedYear}`;
-                const isChecked = m.isPaid || !!selectedWalkInMonths[uniqueKey];
+                const isChecked = m.isPaid || (!m.isExempted && !!selectedWalkInMonths[uniqueKey]);
+                const monthStatus = m.isPaid ? 'paid' : (m.isExempted ? 'exempted' : 'unpaid');
                 
                 let disabledAttr = '';
                 let labelStyle = '';
@@ -783,8 +858,8 @@ function selectCustomer(id, year = null) {
                 }
 
                 return `<div class="col-6 col-md-4 col-lg-3">
-                <label class="w-100 p-2 border rounded d-flex align-items-center gap-2 ${cardStyle}" style="cursor: ${m.isPaid||m.isExempted ? 'not-allowed' : 'pointer'}; transition: all 0.2s;">
-                    <input class="form-check-input m-0 flex-shrink-0" style="width: 1.4em; height: 1.4em; ${m.isPaid||m.isExempted ? '' : 'cursor: pointer;'}" type="checkbox" value="${m.label} ${m.yearSuffix}" data-key="${m.key}" data-fee="${m.fee}" data-year="${selectedYear}" id="chk_${m.key}" onchange="toggleWalkInMonth(this)" ${disabledAttr} ${isChecked ? 'checked' : ''}>
+                <label class="w-100 p-2 border rounded d-flex align-items-center gap-2 ${cardStyle}" style="cursor: ${m.isPaid||m.isExempted ? 'not-allowed' : 'pointer'}; user-select: none;">
+                    <input class="form-check-input m-0 flex-shrink-0" style="width: 1.4em; height: 1.4em; ${m.isPaid||m.isExempted ? '' : 'cursor: pointer;'}" type="checkbox" value="${m.label} ${m.yearSuffix}" data-key="${m.key}" data-fee="${m.fee}" data-year="${selectedYear}" data-status="${monthStatus}" id="chk_${m.key}" onchange="toggleWalkInMonth(this)" ${disabledAttr} ${isChecked ? 'checked' : ''}>
                     <div class="d-flex flex-column lh-sm">
                         <span class="${labelStyle}" ${titleAttr} ${!m.isPaid && !m.isExempted ? 'style="color: #991b1b; font-size: 1rem;"' : 'style="font-size: 1rem;"'}>${m.label} ${m.yearSuffix}</span>
                         <span class="${!m.isPaid && !m.isExempted ? 'text-danger' : 'text-muted'}" style="font-size: 0.85rem;">฿${m.fee}</span>
@@ -820,29 +895,150 @@ function selectCustomer(id, year = null) {
 }
 
 function selectAllMonths() {
-    const checkboxes = document.querySelectorAll('#monthCheckboxes input[type="checkbox"]:not(:disabled)');
-    const allChecked = Array.from(checkboxes).every(cb => cb.checked);
+    if (!selectedCustomer) return;
+    const checkboxes = document.querySelectorAll('#monthCheckboxes input[type="checkbox"][data-status="unpaid"]:not(:disabled)');
+    const allChecked = checkboxes.length > 0 && Array.from(checkboxes).every(cb => cb.checked);
+    const nextChecked = !allChecked;
     checkboxes.forEach(cb => {
-        cb.checked = !allChecked;
-        toggleWalkInMonth(cb);
+        cb.checked = nextChecked;
+        toggleWalkInMonth(cb, true);
     });
+    calcTotal();
 }
-
-
 
 function calcTotal() {
     if (!selectedCustomer) return;
+    const ms = getMonthlyStatus();
+    const custMs = ms[selectedCustomer.id] || {};
     let total = 0;
-    Object.values(selectedWalkInMonths).forEach(m => {
-        total += m.fee;
+
+    const keys = Object.keys(selectedWalkInMonths);
+    for (let i = 0; i < keys.length; i++) {
+        const uniqueKey = keys[i];
+        const m = selectedWalkInMonths[uniqueKey];
+        if (!m) {
+            delete selectedWalkInMonths[uniqueKey];
+            continue;
+        }
+        const liveStatus = (custMs[m.year] || {})[m.key];
+        if (liveStatus === 'paid' || liveStatus === 'exempted') {
+            delete selectedWalkInMonths[uniqueKey];
+            continue;
+        }
+        const feeVal = typeof m.fee === 'number' && !isNaN(m.fee)
+            ? m.fee
+            : Number(selectedCustomer.fee || 0);
+        total += feeVal;
+    }
+
+    const totalEl = document.getElementById('totalAmount');
+    if (totalEl) totalEl.value = formatMoneyDecimal(total);
+}
+
+function handleSwalElaasFilePreview(input) {
+    const previewDiv = document.getElementById('swalElaasFilePreview');
+    if (!previewDiv) return;
+    const file = input && input.files && input.files[0];
+    if (!file) {
+        previewDiv.style.display = 'none';
+        previewDiv.innerHTML = '';
+        return;
+    }
+
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    const isImage = file.type.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp)$/i.test(file.name);
+    if (!isPdf && !isImage) {
+        Swal.showValidationMessage('กรุณาเลือกไฟล์ PDF หรือไฟล์รูปภาพเท่านั้น');
+        input.value = '';
+        previewDiv.style.display = 'none';
+        previewDiv.innerHTML = '';
+        return;
+    }
+
+    const sizeKB = (file.size / 1024).toFixed(1);
+    if (isPdf) {
+        previewDiv.style.display = 'block';
+        previewDiv.innerHTML = `
+            <div class="d-flex align-items-center justify-content-between p-2 border rounded bg-light">
+                <div class="d-flex align-items-center gap-2 text-truncate">
+                    <i class="fa-solid fa-file-pdf text-danger fa-lg"></i>
+                    <div class="text-truncate" style="font-size:0.82rem;">
+                        <div class="fw-semibold text-dark text-truncate">${file.name}</div>
+                        <small class="text-muted">ไฟล์ PDF (${sizeKB} KB)</small>
+                    </div>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 ms-2" onclick="clearSwalElaasFile()" title="ลบไฟล์แนบ"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+        `;
+    } else {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            previewDiv.style.display = 'block';
+            previewDiv.innerHTML = `
+                <div class="d-flex align-items-center justify-content-between p-2 border rounded bg-light">
+                    <div class="d-flex align-items-center gap-2 text-truncate">
+                        <img src="${e.target.result}" alt="Preview" style="width:42px;height:42px;object-fit:cover;border-radius:6px;border:1px solid #dee2e6;">
+                        <div class="text-truncate" style="font-size:0.82rem;">
+                            <div class="fw-semibold text-dark text-truncate">${file.name}</div>
+                            <small class="text-muted">รูปภาพ (${sizeKB} KB)</small>
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 ms-2" onclick="clearSwalElaasFile()" title="ลบไฟล์แนบ"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+            `;
+        };
+        reader.readAsDataURL(file);
+    }
+}
+
+function clearSwalElaasFile() {
+    const input = document.getElementById('swalElaasFile');
+    const previewDiv = document.getElementById('swalElaasFilePreview');
+    if (input) input.value = '';
+    if (previewDiv) {
+        previewDiv.style.display = 'none';
+        previewDiv.innerHTML = '';
+    }
+}
+
+function readFileAsDataURL(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = err => reject(err);
+        reader.readAsDataURL(file);
     });
-    document.getElementById('totalAmount').value = formatMoneyDecimal(total);
 }
 
 async function submitWalkIn() {
     if (!selectedCustomer) return;
+
+    const method = document.getElementById('payMethod').value;
+    const staffName = document.getElementById('payStaff').value;
+    const payDateVal = document.getElementById('payDate')?.value || null;
+    const payNote = (document.getElementById('payNote')?.value || '').trim();
+    if (!staffName) { Swal.fire('กรุณาเลือกเจ้าหน้าที่','เลือกเจ้าหน้าที่รับชำระก่อนดำเนินการ','warning'); return; }
+
+    // โชว์ Loading ระหว่างซิงค์ข้อมูลล่าสุดจากฐานข้อมูลและดึงเลขใบเสร็จ
+    Swal.fire({
+        title: 'กำลังตรวจสอบข้อมูลล่าสุดและดึงเลขใบเสร็จ...',
+        allowOutsideClick: false,
+        didOpen: () => Swal.showLoading()
+    });
+
+    if (typeof syncCustomerRealtimeData === 'function') {
+        await syncCustomerRealtimeData(selectedCustomer.id);
+    }
+    purgePaidAndExemptedFromSelection(selectedCustomer.id);
+    calcTotal();
+
     let selectedVals = Object.values(selectedWalkInMonths);
-    if (!selectedVals.length) { Swal.fire('กรุณาเลือกเดือน','เลือกอย่างน้อย 1 เดือน','warning'); return; }
+    if (!selectedVals.length) {
+        Swal.close();
+        selectCustomer(selectedCustomer.id, selectedYear, true);
+        Swal.fire('กรุณาเลือกเดือน','เลือกอย่างน้อย 1 เดือนที่ยังไม่ได้ชำระและไม่ได้ยกเว้น','warning');
+        return;
+    }
     
     selectedVals.sort((a, b) => {
         if (a.year !== b.year) return parseInt(a.year) - parseInt(b.year);
@@ -850,19 +1046,6 @@ async function submitWalkIn() {
     });
     
     const checkedLabels = selectedVals.map(m => m.label);
-    
-    const method = document.getElementById('payMethod').value;
-    const staffName = document.getElementById('payStaff').value;
-    const payDateVal = document.getElementById('payDate')?.value || null;
-    const payNote = (document.getElementById('payNote')?.value || '').trim();
-    if (!staffName) { Swal.fire('กรุณาเลือกเจ้าหน้าที่','เลือกเจ้าหน้าที่รับชำระก่อนดำเนินการ','warning'); return; }
-    
-    // โชว์ Loading ระหว่างดึงเลขล่าสุด
-    Swal.fire({
-        title: 'กำลังดึงเลขใบเสร็จ...',
-        allowOutsideClick: false,
-        didOpen: () => Swal.showLoading()
-    });
     const autoReceiptNo = typeof generateReceiptNumberAsync === 'function' ? await generateReceiptNumberAsync() : generateReceiptNumber();
     Swal.close();
 
@@ -876,8 +1059,17 @@ async function submitWalkIn() {
                 <b>ยอดรวม:</b> ฿${formatMoneyDecimal(selectedVals.reduce((sum,m)=>sum+m.fee, 0))}<br>
                 <b>ช่องทาง:</b> ${method}
             </div>
+            <div style="text-align: left; margin-bottom: 10px;">
+                <label class="form-label fw-bold mb-1">เลขที่ใบเสร็จจาก E-Laas</label>
+                <input type="text" id="swalElaasReceiptNo" class="form-control" placeholder="กรอกเลขที่ใบเสร็จจาก E-Laas...">
+            </div>
+            <div style="text-align: left; margin-bottom: 12px;">
+                <label class="form-label fw-bold mb-1"><i class="fa-solid fa-paperclip text-primary me-1"></i>แนบใบเสร็จ E-Laas <small class="text-muted fw-normal">(ไฟล์ PDF หรือ ภาพถ่าย)</small></label>
+                <input type="file" id="swalElaasFile" class="form-control form-control-sm" accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png" onchange="handleSwalElaasFilePreview(this)">
+                <div id="swalElaasFilePreview" class="mt-2" style="display:none;"></div>
+            </div>
             <div style="text-align: left;">
-                <label class="form-label fw-bold">เลขที่ใบเสร็จ <span class="text-danger">*</span></label>
+                <label class="form-label fw-bold mb-1">เลขที่ใบเสร็จจากระบบ <span class="text-danger">*</span></label>
                 <div class="input-group">
                     <input type="text" id="swalReceiptNo" class="form-control" value="${autoReceiptNo}">
                     <button class="btn btn-outline-secondary" type="button" onclick="
@@ -903,8 +1095,11 @@ async function submitWalkIn() {
         confirmButtonColor:'#057a55',
         preConfirm: async () => {
             const inputNo = document.getElementById('swalReceiptNo').value.trim();
+            const elaasNo = (document.getElementById('swalElaasReceiptNo')?.value || '').trim();
+            const elaasFileInput = document.getElementById('swalElaasFile');
+            const elaasFile = elaasFileInput && elaasFileInput.files && elaasFileInput.files[0] ? elaasFileInput.files[0] : null;
             if (!inputNo) {
-                Swal.showValidationMessage('กรุณาระบุเลขที่ใบเสร็จ');
+                Swal.showValidationMessage('กรุณาระบุเลขที่ใบเสร็จจากระบบ');
                 return false;
             }
             
@@ -934,7 +1129,21 @@ async function submitWalkIn() {
             }
             // 2. ลองบันทึกข้อมูลจริงที่นี่เลย เพื่อจับ Error เสี้ยววินาที (Race condition)
             Swal.showLoading();
-            const paymentResult = await processWalkInPayment(selectedCustomer.id, selectedVals, method, staffName, inputNo, payDateVal, payNote);
+            let elaasFileData = null;
+            if (elaasFile) {
+                try {
+                    const dataUrl = await readFileAsDataURL(elaasFile);
+                    elaasFileData = {
+                        name: elaasFile.name,
+                        mimeType: elaasFile.type || (elaasFile.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
+                        dataUrl: dataUrl,
+                        base64: dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl
+                    };
+                } catch (fileErr) {
+                    console.warn('Could not read E-Laas file:', fileErr);
+                }
+            }
+            const paymentResult = await processWalkInPayment(selectedCustomer.id, selectedVals, method, staffName, inputNo, payDateVal, payNote, elaasNo, elaasFileData);
             
             if (paymentResult && paymentResult.error === 'DUPLICATE_RECEIPT') {
                 Swal.hideLoading();
@@ -982,11 +1191,16 @@ async function submitWalkIn() {
             pendingOnlineTransactionId = null;
         }
 
+        selectedWalkInMonths = {};
+        if (typeof syncCustomerRealtimeData === 'function' && selectedCustomer) {
+            await syncCustomerRealtimeData(selectedCustomer.id);
+        }
+
         Swal.close();
         if (payment) {
             window.currentSuccessPayment = payment;
             openWalkInSuccessPopup(payment, uploadedReceiptUrl || payment.receipt_url || '');
-            selectCustomer(selectedCustomer.id, selectedYear);
+            selectCustomer(selectedCustomer.id, selectedYear, true);
             refreshOnlinePayments();
         }
     }
@@ -1002,7 +1216,16 @@ function openWalkInSuccessPopup(payment, receiptUrl = '') {
     if (!popup) return;
 
     const recNoEl = document.getElementById('walkInSuccessReceiptNo');
-    if (recNoEl) recNoEl.textContent = payment.receipt_no || '-';
+    if (recNoEl) {
+        let html = (payment.receipt_no || '-');
+        if (payment.elaas_receipt_no) {
+            html += `<br><span class="text-secondary fw-normal" style="font-size:0.9rem;">เลขที่ใบเสร็จจาก E-Laas: <b class="text-primary">${payment.elaas_receipt_no}</b></span>`;
+        }
+        if (payment.elaas_receipt_url) {
+            html += `<br><a href="${payment.elaas_receipt_url}" target="_blank" class="btn btn-xs btn-outline-primary mt-1" style="font-size:0.78rem;"><i class="fa-solid fa-paperclip me-1"></i>ดูไฟล์แนบใบเสร็จ E-Laas</a>`;
+        }
+        recNoEl.innerHTML = html;
+    }
 
     // Reset LINE notify button style for new receipt
     const lineBtn = document.getElementById('btn-popup-line-notify');

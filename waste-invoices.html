@@ -529,7 +529,7 @@ function getInvoiceOptionsFromUI() {
 }
 
 function getFiltered(ignoreMooFilter = false) {
-    let data = getWasteCustomers();
+    let data = getWasteCustomers().filter(c => c.status !== 'deleted');
     const q = (document.getElementById('searchInput').value || '').toLowerCase().trim();
     const moo = ignoreMooFilter ? '' : document.getElementById('filterMoo').value;
     const type = document.getElementById('filterType').value;

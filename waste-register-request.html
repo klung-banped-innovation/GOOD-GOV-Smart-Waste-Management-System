@@ -10,15 +10,90 @@
     <link rel="stylesheet" href="assets/css/responsive.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+        .workflow-banner {
+            background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
+            border: 1px solid #dbeafe;
+            border-radius: 14px;
+            padding: 1rem 1.25rem;
+        }
+        .step-pill {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.65rem 1rem;
+            border-radius: 12px;
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            flex: 1;
+            min-width: 240px;
+        }
+        .step-pill.active-role {
+            border-color: #2563eb;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+            background: #f8fbff;
+        }
+        .step-circle {
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 0.9rem;
+            flex-shrink: 0;
+        }
+        .kpi-clickable {
+            cursor: pointer;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        .kpi-clickable:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+        }
+        .modal-step-bar {
+            display: flex;
+            align-items: stretch;
+            gap: 0.75rem;
+            margin-bottom: 1rem;
+        }
+        .modal-step-item {
+            flex: 1;
+            border-radius: 10px;
+            padding: 0.65rem 0.85rem;
+            border: 1px solid #e2e8f0;
+            background: #f8fafc;
+            font-size: 0.8rem;
+        }
+        .modal-step-item.done {
+            background: #f0fdf4;
+            border-color: #86efac;
+        }
+        .modal-step-item.current {
+            background: #eff6ff;
+            border-color: #60a5fa;
+        }
+        .modal-step-item.rejected {
+            background: #fef2f2;
+            border-color: #fca5a5;
+        }
+        .filter-tab-btn {
+            border-radius: 999px;
+            font-size: 0.8rem;
+            padding: 0.35rem 0.85rem;
+            font-weight: 600;
+        }
+    </style>
 </head>
 <body>
 <nav id="sidebar"></nav>
 <div id="content">
     <div id="top-navbar" class="top-navbar" data-title="คำขอขึ้นทะเบียนลูกค้าใหม่"></div>
     <div class="page-content">
-        <div class="d-flex align-items-center justify-content-between mb-4 flex-wrap gap-2">
+        <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
             <div>
-                <h4 class="fw-bold mb-1"><i class="fa-solid fa-user-plus text-success me-2"></i>คำขอขึ้นทะเบียนใหม่</h4>
+                <h4 class="fw-bold mb-1"><i class="fa-solid fa-user-plus text-success me-2"></i>คำขอขึ้นทะเบียนใหม่ (ระบบอนุมัติ 2 ขั้นตอน)</h4>
                 <nav aria-label="breadcrumb"><ol class="breadcrumb mb-0" style="font-size:0.8rem;">
                     <li class="breadcrumb-item"><a href="dashboard.html" class="text-decoration-none">แดชบอร์ด</a></li>
                     <li class="breadcrumb-item"><a href="finance.html" class="text-decoration-none">กองคลัง</a></li>
@@ -26,27 +101,116 @@
                     <li class="breadcrumb-item active">คำขอขึ้นทะเบียน</li>
                 </ol></nav>
             </div>
-            <button class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="loadRegRequests()">
-                <i class="fa-solid fa-rotate-right me-1"></i>รีเฟรชข้อมูล
-            </button>
+            <div class="d-flex align-items-center gap-2">
+                <span id="currentDeptRoleBadge" class="badge bg-primary-subtle text-primary px-3 py-2 rounded-pill" style="font-size:0.78rem;">
+                    <i class="fa-solid fa-user-shield me-1"></i>กำลังตรวจสอบสิทธิ์...
+                </span>
+                <button class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="loadRegRequests()">
+                    <i class="fa-solid fa-rotate-right me-1"></i>รีเฟรชข้อมูล
+                </button>
+            </div>
         </div>
 
-        <!-- Summary -->
+        <!-- 2-Step Workflow Overview Banner -->
+        <div class="workflow-banner mb-4">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                <div class="step-pill" id="bannerStep1">
+                    <span class="step-circle bg-warning text-dark">1</span>
+                    <div>
+                        <div class="fw-bold text-dark" style="font-size:0.86rem;">
+                            ขั้นตอนที่ 1: กองสาธารณสุขฯ <span id="bannerStep1Tag" class="badge bg-warning text-dark ms-1 d-none">หน้าที่ของคุณ</span>
+                        </div>
+                        <div class="text-muted" style="font-size:0.75rem;">ตรวจสอบและแก้ไขข้อมูลให้สมบูรณ์ + เลือกอัตราค่าธรรมเนียม แล้วกด <b>"เสร็จสิ้นการแก้ไข"</b> ส่งต่อกองคลัง</div>
+                    </div>
+                </div>
+                <div class="d-none d-lg-flex align-items-center text-primary px-1">
+                    <i class="fa-solid fa-arrow-right-long fa-lg"></i>
+                </div>
+                <div class="step-pill" id="bannerStep2">
+                    <span class="step-circle bg-primary text-white">2</span>
+                    <div>
+                        <div class="fw-bold text-dark" style="font-size:0.86rem;">
+                            ขั้นตอนที่ 2: กองคลัง <span id="bannerStep2Tag" class="badge bg-primary ms-1 d-none">หน้าที่ของคุณ</span>
+                        </div>
+                        <div class="text-muted" style="font-size:0.75rem;">ตรวจสอบข้อมูลและค่าธรรมเนียมที่ส่งต่อมา แล้วกด <b>"อนุมัติ"</b> เพื่อบันทึกข้อมูลเข้าทะเบียนลูกค้า</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Summary KPI Cards -->
         <div class="row g-3 mb-4">
-            <div class="col-6 col-lg-4"><div class="kpi-card"><div class="d-flex justify-content-between align-items-start"><div><div class="kpi-label mb-1">รอตรวจสอบ</div><div class="kpi-value text-warning" id="regPending">-</div></div><div class="kpi-icon bg-warning bg-opacity-10 text-warning"><i class="fa-solid fa-clock"></i></div></div></div></div>
-            <div class="col-6 col-lg-4"><div class="kpi-card"><div class="d-flex justify-content-between align-items-start"><div><div class="kpi-label mb-1">อนุมัติแล้ว</div><div class="kpi-value text-success" id="regApproved">-</div></div><div class="kpi-icon bg-success bg-opacity-10 text-success"><i class="fa-solid fa-check"></i></div></div></div></div>
-            <div class="col-6 col-lg-4"><div class="kpi-card"><div class="d-flex justify-content-between align-items-start"><div><div class="kpi-label mb-1">ปฏิเสธ</div><div class="kpi-value text-danger" id="regRejected">-</div></div><div class="kpi-icon bg-danger bg-opacity-10 text-danger"><i class="fa-solid fa-xmark"></i></div></div></div></div>
+            <div class="col-6 col-lg-3">
+                <div class="kpi-card kpi-clickable" onclick="setRegFilter('pending')">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <div class="kpi-label mb-1">ขั้นที่ 1: รอกองสาธารณสุข</div>
+                            <div class="kpi-value text-warning" id="regPendingHealth">-</div>
+                        </div>
+                        <div class="kpi-icon bg-warning bg-opacity-10 text-warning"><i class="fa-solid fa-stethoscope"></i></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="kpi-card kpi-clickable" onclick="setRegFilter('pending_finance')">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <div class="kpi-label mb-1">ขั้นที่ 2: รอกองคลังอนุมัติ</div>
+                            <div class="kpi-value text-primary" id="regPendingFinance">-</div>
+                        </div>
+                        <div class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="fa-solid fa-file-signature"></i></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="kpi-card kpi-clickable" onclick="setRegFilter('approved')">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <div class="kpi-label mb-1">อนุมัติแล้ว (เข้าทะเบียน)</div>
+                            <div class="kpi-value text-success" id="regApproved">-</div>
+                        </div>
+                        <div class="kpi-icon bg-success bg-opacity-10 text-success"><i class="fa-solid fa-check-double"></i></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="kpi-card kpi-clickable" onclick="setRegFilter('rejected')">
+                    <div class="d-flex justify-content-between align-items-start">
+                        <div>
+                            <div class="kpi-label mb-1">ปฏิเสธ</div>
+                            <div class="kpi-value text-danger" id="regRejected">-</div>
+                        </div>
+                        <div class="kpi-icon bg-danger bg-opacity-10 text-danger"><i class="fa-solid fa-xmark"></i></div>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <!-- Table -->
         <div class="card">
-            <div class="card-header border-0"><h6 class="fw-bold mb-0"><i class="fa-solid fa-list text-primary me-2"></i>รายการคำขอขึ้นทะเบียน</h6></div>
+            <div class="card-header border-0 d-flex align-items-center justify-content-between flex-wrap gap-2 py-3">
+                <h6 class="fw-bold mb-0"><i class="fa-solid fa-list text-primary me-2"></i>รายการคำขอขึ้นทะเบียน</h6>
+                <div class="d-flex flex-wrap gap-1" id="regFilterTabs">
+                    <button type="button" class="btn btn-sm btn-primary filter-tab-btn" data-filter="all" onclick="setRegFilter('all')">ทั้งหมด</button>
+                    <button type="button" class="btn btn-sm btn-outline-warning text-dark filter-tab-btn" data-filter="pending" onclick="setRegFilter('pending')">ขั้นที่ 1: รอกองสาธารณสุข</button>
+                    <button type="button" class="btn btn-sm btn-outline-primary filter-tab-btn" data-filter="pending_finance" onclick="setRegFilter('pending_finance')">ขั้นที่ 2: รอกองคลังอนุมัติ</button>
+                    <button type="button" class="btn btn-sm btn-outline-success filter-tab-btn" data-filter="approved" onclick="setRegFilter('approved')">อนุมัติแล้ว</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger filter-tab-btn" data-filter="rejected" onclick="setRegFilter('rejected')">ปฏิเสธ</button>
+                </div>
+            </div>
             <div class="card-body p-0">
                 <div class="table-responsive">
-                    <table class="table table-hover mb-0">
+                    <table class="table table-hover align-middle mb-0">
                         <thead><tr>
-                            <th class="ps-4" style="width:60px;">#</th><th>ชื่อ</th><th>บ้านเลขที่</th><th>ประเภท</th>
-                            <th>เบอร์โทร</th><th>วันที่ยื่น</th><th>ข้อมูลแนบ</th><th>สถานะ</th><th class="pe-4 text-center">จัดการ</th>
+                            <th class="ps-4" style="width:55px;">#</th>
+                            <th>ชื่อ</th>
+                            <th>บ้านเลขที่</th>
+                            <th>ประเภท / ค่าธรรมเนียม</th>
+                            <th>เบอร์โทร</th>
+                            <th>วันที่ยื่น</th>
+                            <th>ข้อมูลแนบ</th>
+                            <th>สถานะ (2 ขั้นตอน)</th>
+                            <th class="pe-4 text-center">จัดการ</th>
                         </tr></thead>
                         <tbody id="regTableBody">
                             <tr><td colspan="9" class="text-center text-muted py-4"><div class="spinner-border spinner-border-sm text-primary me-2"></div>กำลังโหลดข้อมูล...</td></tr>
@@ -60,10 +224,12 @@
 
 <!-- Detail Modal -->
 <div class="modal fade" id="regDetailModal" tabindex="-1">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content border-0 rounded-14 shadow-lg">
             <div class="modal-header border-0 bg-light rounded-top-14">
-                <h5 class="modal-title fw-bold text-dark"><i class="fa-solid fa-file-lines text-primary me-2"></i>รายละเอียดคำขอ</h5>
+                <h5 class="modal-title fw-bold text-dark" id="regDetailModalTitle">
+                    <i class="fa-solid fa-file-lines text-primary me-2"></i>รายละเอียดคำขอขึ้นทะเบียน
+                </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body p-4" id="regDetailBody">
@@ -81,6 +247,138 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="assets/js/responsive.js"></script>
 <script>
+let currentRegFilter = 'all';
+
+function getCurrentRegWorkflowContext() {
+    const user = typeof getSessionUser === 'function' ? getSessionUser() : null;
+    if (!user) {
+        return {
+            actorName: 'เจ้าหน้าที่',
+            dept: '',
+            isSuperAdmin: false,
+            isPublicHealth: false,
+            isFinance: false,
+            canDoStep1: false,
+            canDoStep2: false
+        };
+    }
+
+    // ตรวจสอบสังกัดล่าสุดจาก waste_staff ด้วย เผื่อมีการแก้ไขสังกัดในหน้าจัดการเจ้าหน้าที่
+    let dept = String(user.dept || '').trim();
+    try {
+        const staffList = typeof getWasteStaff === 'function' ? getWasteStaff() : [];
+        const matched = (staffList || []).find(s =>
+            (s.username && user.username && s.username === user.username) ||
+            (s.id && user.id && String(s.id) === String(user.id)) ||
+            (s.name && user.name && s.name === user.name)
+        );
+        if (matched && matched.department) {
+            dept = String(matched.department).trim();
+        }
+    } catch (e) {}
+
+    const userRole = String(user.role || '').toLowerCase();
+    const isSuperAdmin = userRole === 'super admin' || dept === 'ผู้ดูแลระบบ';
+    const isPublicHealth = dept.includes('สาธารณสุข');
+    const isFinance = dept.includes('คลัง');
+
+    // เช็คสิทธิ์การแก้ไขเมนู waste-register-request (หากตั้งเป็น view-only จะกดอนุมัติไม่ได้)
+    const menuPerm = typeof getUserWasteMenuPermission === 'function'
+        ? getUserWasteMenuPermission('waste-register-request')
+        : 'edit';
+    const hasEditPerm = isSuperAdmin || menuPerm === 'edit';
+
+    return {
+        actorName: user.name || user.username || 'เจ้าหน้าที่',
+        dept: dept || (isSuperAdmin ? 'ผู้ดูแลระบบสูงสุด' : '-'),
+        isSuperAdmin,
+        isPublicHealth,
+        isFinance,
+        hasEditPerm,
+        // ขั้นที่ 1: กองสาธารณสุข (หรือ Super Admin)
+        canDoStep1: hasEditPerm && (isSuperAdmin || isPublicHealth),
+        // ขั้นที่ 2: กองคลัง (หรือ Super Admin)
+        canDoStep2: hasEditPerm && (isSuperAdmin || isFinance)
+    };
+}
+
+function renderWorkflowRoleBanner() {
+    const ctx = getCurrentRegWorkflowContext();
+    const badgeEl = document.getElementById('currentDeptRoleBadge');
+    const step1El = document.getElementById('bannerStep1');
+    const step2El = document.getElementById('bannerStep2');
+    const step1Tag = document.getElementById('bannerStep1Tag');
+    const step2Tag = document.getElementById('bannerStep2Tag');
+
+    if (step1El) step1El.classList.toggle('active-role', ctx.canDoStep1);
+    if (step2El) step2El.classList.toggle('active-role', ctx.canDoStep2);
+    if (step1Tag) step1Tag.classList.toggle('d-none', !ctx.canDoStep1);
+    if (step2Tag) step2Tag.classList.toggle('d-none', !ctx.canDoStep2);
+
+    if (badgeEl) {
+        if (ctx.isSuperAdmin) {
+            badgeEl.className = 'badge bg-danger-subtle text-danger border border-danger-subtle px-3 py-2 rounded-pill';
+            badgeEl.innerHTML = `<i class="fa-solid fa-crown me-1"></i>Super Admin (${ctx.actorName}) • ดำเนินการได้ทั้ง 2 ขั้นตอน`;
+        } else if (ctx.isPublicHealth) {
+            badgeEl.className = 'badge bg-warning-subtle text-dark border border-warning px-3 py-2 rounded-pill';
+            badgeEl.innerHTML = `<i class="fa-solid fa-stethoscope text-warning me-1"></i>${ctx.dept} • สิทธิ์ขั้นตอนที่ 1 (แก้ไข/เลือกค่าธรรมเนียม)`;
+        } else if (ctx.isFinance) {
+            badgeEl.className = 'badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2 rounded-pill';
+            badgeEl.innerHTML = `<i class="fa-solid fa-file-signature me-1"></i>${ctx.dept} • สิทธิ์ขั้นตอนที่ 2 (อนุมัติเข้าทะเบียนลูกค้า)`;
+        } else {
+            badgeEl.className = 'badge bg-secondary-subtle text-secondary px-3 py-2 rounded-pill';
+            badgeEl.innerHTML = `<i class="fa-solid fa-eye me-1"></i>${ctx.dept || 'ผู้ใช้งาน'} • ดูรายละเอียด`;
+        }
+    }
+}
+
+function setRegFilter(filter) {
+    currentRegFilter = filter;
+    document.querySelectorAll('#regFilterTabs .filter-tab-btn').forEach(btn => {
+        const f = btn.getAttribute('data-filter');
+        const active = f === filter;
+        btn.classList.remove('btn-primary', 'btn-warning', 'btn-success', 'btn-danger', 'btn-outline-primary', 'btn-outline-warning', 'btn-outline-success', 'btn-outline-danger', 'text-dark', 'text-white');
+        if (f === 'all') {
+            btn.classList.add(active ? 'btn-primary' : 'btn-outline-primary');
+        } else if (f === 'pending') {
+            btn.classList.add(active ? 'btn-warning' : 'btn-outline-warning', 'text-dark');
+        } else if (f === 'pending_finance') {
+            btn.classList.add(active ? 'btn-primary' : 'btn-outline-primary');
+        } else if (f === 'approved') {
+            btn.classList.add(active ? 'btn-success' : 'btn-outline-success');
+        } else if (f === 'rejected') {
+            btn.classList.add(active ? 'btn-danger' : 'btn-outline-danger');
+        }
+    });
+    renderRegRequests();
+}
+
+function formatThaiDateTime(isoStr) {
+    if (!isoStr) return '-';
+    try {
+        const d = new Date(isoStr);
+        if (isNaN(d.getTime())) return isoStr;
+        return d.toLocaleString('th-TH', {
+            day: 'numeric',
+            month: 'short',
+            year: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit'
+        }) + ' น.';
+    } catch (e) {
+        return isoStr;
+    }
+}
+
+function escapeHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 document.addEventListener('DOMContentLoaded', async function() {
     Swal.fire({title: 'กำลังโหลดข้อมูล...', allowOutsideClick: false, didOpen: () => Swal.showLoading()});
     try {
@@ -88,8 +386,20 @@ document.addEventListener('DOMContentLoaded', async function() {
         await Promise.all([
             fetchWasteFeeTypes(),
             fetchWasteCustomers(),
+            typeof fetchWasteStaff === 'function' ? fetchWasteStaff() : Promise.resolve(),
             loadRegRequests()
         ]);
+        renderWorkflowRoleBanner();
+        renderRegRequests();
+
+        // อัปเดตตารางอัตโนมัติแบบ Realtime เมื่อมีการเปลี่ยนแปลงจากอีกกองหนึ่ง
+        window.addEventListener('waste:realtime-updated', (ev) => {
+            const tbl = ev && ev.detail ? ev.detail.table : 'all';
+            if (tbl === 'waste_register_requests' || tbl === 'all') {
+                renderRegRequests();
+            }
+        });
+
         Swal.close();
     } catch(e) {
         console.error(e);
@@ -100,52 +410,128 @@ document.addEventListener('DOMContentLoaded', async function() {
 async function loadRegRequests() {
     await fetchWasteFeeTypes();
     const reqs = await fetchRegisterRequestsDB();
+    renderWorkflowRoleBanner();
     renderRegRequests(reqs);
+}
+
+function getStatusBadgeHtml(r) {
+    if (r.status === 'pending') {
+        const returnedSub = r.return_reason
+            ? `<div class="text-danger mt-1" style="font-size:0.7rem;"><i class="fa-solid fa-rotate-left me-1"></i>กองคลังส่งกลับแก้ไข</div>`
+            : '';
+        return `<span class="badge bg-warning text-dark"><i class="fa-solid fa-1 me-1"></i>รอกองสาธารณสุขตรวจสอบ</span>${returnedSub}`;
+    }
+    if (r.status === 'pending_finance') {
+        const sub = r.health_checked_by
+            ? `<div class="text-muted mt-1" style="font-size:0.7rem;"><i class="fa-solid fa-check text-success me-1"></i>ตรวจโดย: ${escapeHtml(r.health_checked_by)}</div>`
+            : '';
+        return `<span class="badge bg-primary"><i class="fa-solid fa-2 me-1"></i>รอกองคลังอนุมัติ</span>${sub}`;
+    }
+    if (r.status === 'approved') {
+        const sub = r.finance_approved_by
+            ? `<div class="text-muted mt-1" style="font-size:0.7rem;"><i class="fa-solid fa-user-check text-success me-1"></i>อนุมัติโดย: ${escapeHtml(r.finance_approved_by)}</div>`
+            : '';
+        return `<span class="badge bg-success"><i class="fa-solid fa-check-double me-1"></i>อนุมัติแล้ว</span>${sub}`;
+    }
+    return `<span class="badge bg-danger"><i class="fa-solid fa-xmark me-1"></i>ปฏิเสธ</span>`;
 }
 
 function renderRegRequests(reqs) {
     if (!reqs) reqs = getRegisterRequests();
-    
-    document.getElementById('regPending').textContent = reqs.filter(r=>r.status==='pending').length;
-    document.getElementById('regApproved').textContent = reqs.filter(r=>r.status==='approved').length;
-    document.getElementById('regRejected').textContent = reqs.filter(r=>r.status==='rejected').length;
+    const ctx = getCurrentRegWorkflowContext();
+    const feeTypes = getWasteFeeTypes() || [];
+
+    const countHealth = reqs.filter(r => r.status === 'pending').length;
+    const countFinance = reqs.filter(r => r.status === 'pending_finance').length;
+    const countApproved = reqs.filter(r => r.status === 'approved').length;
+    const countRejected = reqs.filter(r => r.status === 'rejected').length;
+
+    document.getElementById('regPendingHealth').textContent = countHealth;
+    document.getElementById('regPendingFinance').textContent = countFinance;
+    document.getElementById('regApproved').textContent = countApproved;
+    document.getElementById('regRejected').textContent = countRejected;
+
+    const filtered = currentRegFilter === 'all'
+        ? reqs
+        : reqs.filter(r => r.status === currentRegFilter);
 
     const tbody = document.getElementById('regTableBody');
-    
-    if (reqs.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="9" class="text-center text-muted py-5"><i class="fa-solid fa-inbox mb-2" style="font-size:2rem;opacity:.3;"></i><br>ยังไม่มีคำขอขึ้นทะเบียน</td></tr>`;
+
+    if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="9" class="text-center text-muted py-5"><i class="fa-solid fa-inbox mb-2" style="font-size:2rem;opacity:.3;"></i><br>ไม่มีรายการคำขอในหมวดนี้</td></tr>`;
         return;
     }
-    
-    tbody.innerHTML = reqs.map((r, idx) => {
+
+    tbody.innerHTML = filtered.map((r, idx) => {
         const dateStr = r.created_at ? new Date(r.created_at).toLocaleDateString('th-TH', {day:'numeric',month:'short',year:'2-digit'}) : (r.date || '-');
-        const hasImage = r.image_url ? true : false;
-        const hasLocation = r.lat && r.lng ? true : false;
-        const statusBadge = r.status==='pending' ? 'bg-warning text-dark' : r.status==='approved' ? 'bg-success' : 'bg-danger';
-        const statusText = r.status==='pending' ? 'รอตรวจสอบ' : r.status==='approved' ? 'อนุมัติแล้ว' : 'ปฏิเสธ';
+        const hasImage = !!r.image_url;
+        const hasLocation = !!(r.lat && r.lng);
+        const matchedFeeObj = feeTypes.find(f => f.type === r.type);
+        const displayFee = (r.fee !== undefined && r.fee !== null && r.fee !== '')
+            ? Number(r.fee)
+            : (matchedFeeObj ? Number(matchedFeeObj.fee) : null);
+
+        const feeBadge = displayFee !== null
+            ? `<div class="mt-1"><span class="badge bg-success bg-opacity-10 text-success border border-success-subtle">฿${formatMoney(displayFee)}/เดือน</span></div>`
+            : `<div class="mt-1"><span class="text-muted" style="font-size:0.7rem;">ยังไม่กำหนดค่าธรรมเนียม</span></div>`;
+
+        let actionHtml = '';
+        if (r.status === 'pending') {
+            if (ctx.canDoStep1) {
+                actionHtml = `
+                    <button class="btn btn-xs btn-warning text-dark fw-semibold me-1" onclick="viewRegDetail('${r.id}')" title="ขั้นตอนที่ 1: แก้ไขข้อมูลและเลือกค่าธรรมเนียม">
+                        <i class="fa-solid fa-pen-to-square me-1"></i>ตรวจสอบ/แก้ไข (ขั้นที่ 1)
+                    </button>
+                    <button class="btn btn-xs btn-outline-danger me-1" onclick="rejectReg('${r.id}')" title="ปฏิเสธคำขอ"><i class="fa-solid fa-xmark"></i></button>
+                `;
+            } else {
+                actionHtml = `
+                    <button class="btn btn-xs btn-outline-secondary me-1" onclick="viewRegDetail('${r.id}')"><i class="fa-solid fa-eye me-1"></i>ดูรายละเอียด</button>
+                    <span class="badge bg-warning-subtle text-dark border border-warning-subtle me-1" style="font-size:0.7rem;">รอกองสาธารณสุข</span>
+                `;
+            }
+        } else if (r.status === 'pending_finance') {
+            if (ctx.canDoStep2) {
+                actionHtml = `
+                    <button class="btn btn-xs btn-success fw-semibold me-1" onclick="viewRegDetail('${r.id}')" title="ขั้นตอนที่ 2: ตรวจสอบและอนุมัติเข้าทะเบียนลูกค้า">
+                        <i class="fa-solid fa-check-double me-1"></i>ตรวจสอบและอนุมัติ (ขั้นที่ 2)
+                    </button>
+                    <button class="btn btn-xs btn-outline-danger me-1" onclick="rejectReg('${r.id}')" title="ปฏิเสธคำขอ"><i class="fa-solid fa-xmark"></i></button>
+                `;
+            } else {
+                actionHtml = `
+                    <button class="btn btn-xs btn-outline-primary me-1" onclick="viewRegDetail('${r.id}')"><i class="fa-solid fa-eye me-1"></i>ดูรายละเอียด</button>
+                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle me-1" style="font-size:0.7rem;">ส่งต่อกองคลังแล้ว</span>
+                `;
+            }
+        } else {
+            actionHtml = `
+                <button class="btn btn-xs btn-outline-secondary me-1" onclick="viewRegDetail('${r.id}')"><i class="fa-solid fa-eye me-1"></i>ดูรายละเอียด</button>
+            `;
+        }
+
+        const deleteBtn = (ctx.canDoStep1 || ctx.canDoStep2)
+            ? `<button class="btn btn-xs btn-outline-danger" onclick="deleteRegRequest('${r.id}')" title="ลบคำขอ"><i class="fa-solid fa-trash-can"></i></button>`
+            : '';
 
         return `<tr>
-        <td class="ps-4 fw-semibold text-xs">${idx+1}</td>
-        <td>${r.name || '-'}</td>
-        <td>${r.house_no || '-'} ม.${r.moo || '-'}</td>
-        <td><span class="badge bg-light text-dark">${r.type || '-'}</span></td>
-        <td class="text-xs">${r.phone||'-'}</td>
-        <td class="text-xs text-muted">${dateStr}</td>
-        <td>
-            ${hasImage ? `<button class="btn btn-xs btn-outline-info me-1" onclick="viewRegDetail('${r.id}')" title="ดูรูปภาพ"><i class="fa-solid fa-image"></i></button>` : ''}
-            ${hasLocation ? `<button class="btn btn-xs btn-outline-primary" onclick="viewRegDetail('${r.id}')" title="ดูแผนที่"><i class="fa-solid fa-map-location-dot"></i></button>` : ''}
-            ${!hasImage && !hasLocation ? '<span class="text-xs text-muted">-</span>' : ''}
-        </td>
-        <td><span class="badge ${statusBadge}">${statusText}</span></td>
-        <td class="pe-4 text-center">
-            ${r.status==='pending'?`
-                <button class="btn btn-xs btn-outline-info me-1" onclick="viewRegDetail('${r.id}')"><i class="fa-solid fa-pen-to-square me-1"></i>ดู/แก้ไข</button>
-                <button class="btn btn-xs btn-success me-1" onclick="approveReg('${r.id}')"><i class="fa-solid fa-check me-1"></i>อนุมัติ</button>
-                <button class="btn btn-xs btn-outline-danger me-1" onclick="rejectReg('${r.id}')" title="ปฏิเสธคำขอ"><i class="fa-solid fa-xmark"></i></button>
-            `:'<span class="text-xs text-muted me-2">ดำเนินการแล้ว</span>'}
-            <button class="btn btn-xs btn-outline-danger" onclick="deleteRegRequest('${r.id}')" title="ลบคำขอ"><i class="fa-solid fa-trash-can"></i></button>
-        </td>
-    </tr>`;
+            <td class="ps-4 fw-semibold text-xs">${idx + 1}</td>
+            <td class="fw-semibold">${escapeHtml(r.name || '-')}</td>
+            <td>${escapeHtml(r.house_no || '-')} ม.${escapeHtml(r.moo || '-')}</td>
+            <td>
+                <span class="badge bg-light text-dark border">${escapeHtml(r.type || '-')}</span>
+                ${feeBadge}
+            </td>
+            <td class="text-xs">${escapeHtml(r.phone || '-')}</td>
+            <td class="text-xs text-muted">${dateStr}</td>
+            <td>
+                ${hasImage ? `<button class="btn btn-xs btn-outline-info me-1" onclick="viewRegDetail('${r.id}')" title="ดูรูปภาพ"><i class="fa-solid fa-image"></i></button>` : ''}
+                ${hasLocation ? `<button class="btn btn-xs btn-outline-primary" onclick="viewRegDetail('${r.id}')" title="ดูแผนที่"><i class="fa-solid fa-map-location-dot"></i></button>` : ''}
+                ${!hasImage && !hasLocation ? '<span class="text-xs text-muted">-</span>' : ''}
+            </td>
+            <td>${getStatusBadgeHtml(r)}</td>
+            <td class="pe-4 text-center text-nowrap">${actionHtml}${deleteBtn}</td>
+        </tr>`;
     }).join('');
 }
 
@@ -159,7 +545,6 @@ function onSelectRegFeeRate(selectEl) {
 
     const typeSelect = document.getElementById('editRegType');
     if (typeSelect && selectedType) {
-        // Ensure option exists in #editRegType
         let exists = Array.from(typeSelect.options).some(o => o.value === selectedType);
         if (!exists) {
             const newOpt = document.createElement('option');
@@ -178,7 +563,7 @@ function onSelectRegFeeRate(selectEl) {
     const summaryEl = document.getElementById('regFeeSelectedSummary');
     if (summaryEl) {
         if (selectedType && selectedFee !== '') {
-            summaryEl.innerHTML = `<i class="fa-solid fa-circle-check text-success me-1"></i>จะบันทึกเป็นประเภท: <b class="text-dark">${selectedType}</b> • ค่าธรรมเนียม: <b class="text-success">฿${formatMoney(Number(selectedFee))}/เดือน</b>`;
+            summaryEl.innerHTML = `<i class="fa-solid fa-circle-check text-success me-1"></i>กำหนดเป็นประเภท: <b class="text-dark">${escapeHtml(selectedType)}</b> • ค่าธรรมเนียม: <b class="text-success">฿${formatMoney(Number(selectedFee))}/เดือน</b>`;
         } else {
             summaryEl.innerHTML = `<span class="text-danger"><i class="fa-solid fa-circle-exclamation me-1"></i>กรุณาเลือกเรทราคาค่าธรรมเนียมขยะ</span>`;
         }
@@ -209,7 +594,6 @@ function handleDriveImgError(imgEl, fileId, rawUrl) {
         imgEl.src = `https://drive.google.com/uc?export=view&id=${fileId}`;
         return;
     }
-    // Fallback to Google Drive Embedded Preview iframe (works even when 3rd-party image cookies are blocked in Incognito)
     const wrapper = imgEl.parentElement;
     if (wrapper) {
         if (fileId) {
@@ -229,8 +613,47 @@ function handleDriveImgError(imgEl, fileId, rawUrl) {
     }
 }
 
+function buildModalStepTimeline(r) {
+    const s1Done = r.status === 'pending_finance' || r.status === 'approved';
+    const s1Current = r.status === 'pending';
+    const s1Rejected = r.status === 'rejected' && !r.health_checked_by;
+
+    const s2Done = r.status === 'approved';
+    const s2Current = r.status === 'pending_finance';
+    const s2Rejected = r.status === 'rejected' && !!r.health_checked_by;
+
+    const s1Cls = s1Done ? 'done' : (s1Current ? 'current' : (s1Rejected ? 'rejected' : ''));
+    const s2Cls = s2Done ? 'done' : (s2Current ? 'current' : (s2Rejected ? 'rejected' : ''));
+
+    return `
+        <div class="modal-step-bar flex-wrap">
+            <div class="modal-step-item ${s1Cls}">
+                <div class="fw-bold d-flex align-items-center gap-1 mb-1">
+                    ${s1Done ? '<i class="fa-solid fa-circle-check text-success"></i>' : (s1Current ? '<i class="fa-solid fa-pen-to-square text-primary"></i>' : (s1Rejected ? '<i class="fa-solid fa-circle-xmark text-danger"></i>' : '<i class="fa-regular fa-circle text-muted"></i>'))}
+                    <span>ขั้นตอนที่ 1: กองสาธารณสุขฯ</span>
+                </div>
+                <div class="text-muted" style="font-size:0.74rem;">
+                    ${r.health_checked_by
+                        ? `ตรวจสอบโดย: <b class="text-dark">${escapeHtml(r.health_checked_by)}</b><br>เมื่อ: ${formatThaiDateTime(r.health_checked_at)}`
+                        : (s1Current ? 'รอตรวจสอบข้อมูลและเลือกค่าธรรมเนียม' : (s1Rejected ? `ปฏิเสธโดย: ${escapeHtml(r.rejected_by || '-')}` : '-'))}
+                </div>
+            </div>
+            <div class="modal-step-item ${s2Cls}">
+                <div class="fw-bold d-flex align-items-center gap-1 mb-1">
+                    ${s2Done ? '<i class="fa-solid fa-circle-check text-success"></i>' : (s2Current ? '<i class="fa-solid fa-file-signature text-primary"></i>' : (s2Rejected ? '<i class="fa-solid fa-circle-xmark text-danger"></i>' : '<i class="fa-regular fa-circle text-muted"></i>'))}
+                    <span>ขั้นตอนที่ 2: กองคลังอนุมัติเข้าทะเบียน</span>
+                </div>
+                <div class="text-muted" style="font-size:0.74rem;">
+                    ${r.finance_approved_by
+                        ? `อนุมัติโดย: <b class="text-dark">${escapeHtml(r.finance_approved_by)}</b><br>เมื่อ: ${formatThaiDateTime(r.finance_approved_at)}${r.customer_id_created ? `<br>รหัสลูกค้า: <b class="text-success">${escapeHtml(r.customer_id_created)}</b>` : ''}`
+                        : (s2Current ? 'รอเจ้าหน้าที่กองคลังตรวจสอบและกดอนุมัติ' : (s2Rejected ? `ปฏิเสธโดย: ${escapeHtml(r.rejected_by || '-')}` : 'รอรับข้อมูลจากขั้นตอนที่ 1'))}
+                </div>
+            </div>
+        </div>
+    `;
+}
+
 async function viewRegDetail(id) {
-    // Ensure fee types are loaded from settings
     let feeTypes = getWasteFeeTypes();
     if (!feeTypes || feeTypes.length === 0) {
         feeTypes = await fetchWasteFeeTypes();
@@ -240,9 +663,19 @@ async function viewRegDetail(id) {
     const r = reqs.find(x => String(x.id) === String(id));
     if (!r) return;
 
+    const ctx = getCurrentRegWorkflowContext();
     const dateStr = r.created_at ? new Date(r.created_at).toLocaleDateString('th-TH', {day:'numeric',month:'long',year:'numeric'}) : (r.date || '-');
-    const statusBadge = r.status==='pending' ? 'bg-warning text-dark' : r.status==='approved' ? 'bg-success' : 'bg-danger';
-    const statusText = r.status==='pending' ? 'รอตรวจสอบ' : r.status==='approved' ? 'อนุมัติแล้ว' : 'ปฏิเสธ';
+
+    const titleEl = document.getElementById('regDetailModalTitle');
+    if (titleEl) {
+        if (r.status === 'pending' && ctx.canDoStep1) {
+            titleEl.innerHTML = `<i class="fa-solid fa-stethoscope text-warning me-2"></i>ขั้นตอนที่ 1 (กองสาธารณสุข): แก้ไขข้อมูลและเลือกค่าธรรมเนียม`;
+        } else if (r.status === 'pending_finance' && ctx.canDoStep2) {
+            titleEl.innerHTML = `<i class="fa-solid fa-file-signature text-primary me-2"></i>ขั้นตอนที่ 2 (กองคลัง): ตรวจสอบและอนุมัติเข้าทะเบียนลูกค้า`;
+        } else {
+            titleEl.innerHTML = `<i class="fa-solid fa-file-lines text-primary me-2"></i>รายละเอียดคำขอขึ้นทะเบียน`;
+        }
+    }
 
     let imageHtml = '';
     if (r.image_url) {
@@ -257,7 +690,7 @@ async function viewRegDetail(id) {
                     <img src="${primaryImgSrc}"
                          referrerpolicy="no-referrer"
                          class="img-fluid rounded shadow-sm border"
-                         style="max-height:260px;cursor:pointer;"
+                         style="max-height:240px;cursor:pointer;"
                          onclick="window.open('${safeRawUrl}','_blank')"
                          onerror="handleDriveImgError(this, '${fileId}', '${safeRawUrl}')">
                 </div>
@@ -271,39 +704,75 @@ async function viewRegDetail(id) {
         mapHtml = `
         <div class="mb-3">
             <label class="form-label fw-semibold text-sm"><i class="fa-solid fa-map-location-dot text-primary me-1"></i>พิกัดตำแหน่ง (${Number(r.lat).toFixed(5)}, ${Number(r.lng).toFixed(5)})</label>
-            <div id="detailMap" style="height:220px;width:100%;border-radius:10px;border:1px solid #dee2e6;"></div>
+            <div id="detailMap" style="height:210px;width:100%;border-radius:10px;border:1px solid #dee2e6;"></div>
             <div class="mt-2"><a href="https://www.google.com/maps?q=${r.lat},${r.lng}" target="_blank" class="btn btn-sm btn-outline-primary rounded-pill"><i class="fa-solid fa-diamond-turn-right me-1"></i>เปิดใน Google Maps</a></div>
         </div>`;
     }
 
-    let infoHtml = '';
-    if (r.status === 'pending') {
-        const typeNames = Array.from(new Set(['ประกอบกิจการ', 'บ้านทั่วไป', ...feeTypes.map(f => f.type), r.type].filter(Boolean)));
-        const typeOptions = typeNames.map(tName => `<option value="${tName}" ${r.type===tName?'selected':''}>${tName}</option>`).join('');
+    const matchedFeeObj = feeTypes.find(f => f.type === r.type) || null;
+    const resolvedFee = (r.fee !== undefined && r.fee !== null && r.fee !== '')
+        ? Number(r.fee)
+        : (matchedFeeObj ? Number(matchedFeeObj.fee) : null);
 
-        // Pre-match fee rate from waste_fee_types if possible
-        const initialMatchedFee = feeTypes.find(f => f.type === r.type) || null;
+    let infoHtml = '';
+
+    // ====================================================
+    // STEP 1: กองสาธารณสุข ตรวจสอบ แก้ไขข้อมูล และเลือกค่าธรรมเนียม
+    // ====================================================
+    if (r.status === 'pending' && ctx.canDoStep1) {
+        const typeNames = Array.from(new Set(['ประกอบกิจการ', 'บ้านทั่วไป', ...feeTypes.map(f => f.type), r.type].filter(Boolean)));
+        const typeOptions = typeNames.map(tName => `<option value="${escapeHtml(tName)}" ${r.type===tName?'selected':''}>${escapeHtml(tName)}</option>`).join('');
+
+        const initialMatchedFee = feeTypes.find(f => f.type === r.type && (resolvedFee === null || Number(f.fee) === Number(resolvedFee)))
+            || feeTypes.find(f => f.type === r.type)
+            || null;
+
         const rateOptionsHtml = feeTypes.map(f => {
             const isSel = initialMatchedFee && String(initialMatchedFee.id) === String(f.id);
-            return `<option value="${f.id}" data-type="${f.type}" data-fee="${f.fee}" ${isSel ? 'selected' : ''}>${f.type} — ฿${formatMoney(f.fee)} / เดือน</option>`;
+            return `<option value="${escapeHtml(f.id)}" data-type="${escapeHtml(f.type)}" data-fee="${f.fee}" ${isSel ? 'selected' : ''}>${escapeHtml(f.type)} — ฿${formatMoney(f.fee)} / เดือน</option>`;
         }).join('');
-        const initialFeeVal = initialMatchedFee ? initialMatchedFee.fee : '';
+        const initialFeeVal = initialMatchedFee ? initialMatchedFee.fee : (resolvedFee !== null ? resolvedFee : '');
         const initialTypeVal = initialMatchedFee ? initialMatchedFee.type : (r.type || '');
-        
+
+        const returnedAlert = r.return_reason
+            ? `<div class="alert alert-danger py-2 px-3 mb-3 text-xs">
+                   <i class="fa-solid fa-rotate-left me-1"></i><b>กองคลังส่งกลับมาให้แก้ไข:</b> ${escapeHtml(r.return_reason)}
+                   ${r.returned_by ? `<div class="text-muted mt-1">โดย: ${escapeHtml(r.returned_by)} (${formatThaiDateTime(r.returned_at)})</div>` : ''}
+               </div>`
+            : '';
+
         infoHtml = `
+            ${returnedAlert}
+            <div class="alert alert-warning bg-warning bg-opacity-10 border-warning border-opacity-50 py-2 px-3 mb-3 text-xs text-dark">
+                <i class="fa-solid fa-circle-info text-warning me-1"></i>
+                <b>คำแนะนำขั้นที่ 1 (กองสาธารณสุข):</b> โปรดตรวจสอบ/แก้ไขชื่อ ที่อยู่ เบอร์โทร และเลือกอัตราค่าธรรมเนียมให้สมบูรณ์ จากนั้นกดปุ่ม <b>"เสร็จสิ้นการแก้ไข (ส่งต่อกองคลัง)"</b> เพื่อให้กองคลังอนุมัติในขั้นที่ 2
+            </div>
             <table class="table table-sm table-borderless text-sm mb-0">
-                <tr><td class="text-muted align-middle" style="width:125px;"><i class="fa-solid fa-user me-1"></i>ชื่อ</td>
-                    <td><input type="text" id="editRegName" class="form-control form-control-sm" value="${r.name || ''}"></td></tr>
-                <tr><td class="text-muted align-middle"><i class="fa-solid fa-house me-1"></i>บ้านเลขที่</td>
-                    <td><div class="input-group input-group-sm"><input type="text" id="editRegHouseNo" class="form-control" value="${r.house_no || ''}"><span class="input-group-text">ม.</span><input type="text" id="editRegMoo" class="form-control" value="${r.moo || ''}"></div></td></tr>
-                <tr><td class="text-muted align-middle"><i class="fa-solid fa-building me-1"></i>ประเภทที่ขอ</td>
+                <tr>
+                    <td class="text-muted align-middle" style="width:130px;"><i class="fa-solid fa-user me-1"></i>ชื่อ-นามสกุล <span class="text-danger">*</span></td>
+                    <td><input type="text" id="editRegName" class="form-control form-control-sm" value="${escapeHtml(r.name || '')}"></td>
+                </tr>
+                <tr>
+                    <td class="text-muted align-middle"><i class="fa-solid fa-house me-1"></i>บ้านเลขที่ <span class="text-danger">*</span></td>
+                    <td>
+                        <div class="input-group input-group-sm">
+                            <input type="text" id="editRegHouseNo" class="form-control" value="${escapeHtml(r.house_no || '')}">
+                            <span class="input-group-text">ม.</span>
+                            <input type="text" id="editRegMoo" class="form-control" value="${escapeHtml(r.moo || '')}" style="max-width:85px;">
+                        </div>
+                    </td>
+                </tr>
+                <tr>
+                    <td class="text-muted align-middle"><i class="fa-solid fa-building me-1"></i>ประเภทที่ขอ</td>
                     <td>
                         <select id="editRegType" class="form-select form-select-sm bg-light" disabled title="ประเภทจะถูกอัปเดตตามเรทราคาค่าธรรมเนียมที่เลือกด้านล่าง">
                             <option value="">เลือกประเภท...</option>${typeOptions}
                         </select>
-                        <div class="text-muted mt-1" style="font-size:0.72rem;">ผู้ยื่นขอเลือกมาเป็น: <b>${r.type || '-'}</b></div>
-                    </td></tr>
-                <tr><td class="text-muted align-middle"><i class="fa-solid fa-tags text-success me-1"></i>เรทค่าธรรมเนียม <span class="text-danger">*</span></td>
+                        <div class="text-muted mt-1" style="font-size:0.72rem;">ผู้ยื่นขอระบุมาเป็น: <b>${escapeHtml(r.type || '-')}</b></div>
+                    </td>
+                </tr>
+                <tr>
+                    <td class="text-muted align-middle"><i class="fa-solid fa-tags text-success me-1"></i>เรทค่าธรรมเนียม <span class="text-danger">*</span></td>
                     <td>
                         <select id="editRegFeeRate" class="form-select form-select-sm border-success fw-semibold text-dark" onchange="onSelectRegFeeRate(this)">
                             <option value="" data-type="" data-fee="">-- เลือกเรทประเภทและราคาค่าธรรมเนียม --</option>
@@ -312,163 +781,411 @@ async function viewRegDetail(id) {
                         <input type="hidden" id="editRegFee" value="${initialFeeVal}">
                         <div id="regFeeSelectedSummary" class="mt-1" style="font-size:0.75rem;">
                             ${initialMatchedFee
-                                ? `<i class="fa-solid fa-circle-check text-success me-1"></i>จะบันทึกเป็นประเภท: <b class="text-dark">${initialTypeVal}</b> • ค่าธรรมเนียม: <b class="text-success">฿${formatMoney(Number(initialFeeVal))}/เดือน</b>`
+                                ? `<i class="fa-solid fa-circle-check text-success me-1"></i>กำหนดเป็นประเภท: <b class="text-dark">${escapeHtml(initialTypeVal)}</b> • ค่าธรรมเนียม: <b class="text-success">฿${formatMoney(Number(initialFeeVal))}/เดือน</b>`
                                 : `<span class="text-danger"><i class="fa-solid fa-circle-exclamation me-1"></i>กรุณาเลือกเรทราคาค่าธรรมเนียมขยะเพื่อกำหนดประเภทบ้านและราคา</span>`}
                         </div>
-                    </td></tr>
-                <tr><td class="text-muted align-middle"><i class="fa-solid fa-phone me-1"></i>โทรศัพท์</td>
-                    <td><input type="text" id="editRegPhone" class="form-control form-control-sm" value="${r.phone || ''}"></td></tr>
+                    </td>
+                </tr>
+                <tr>
+                    <td class="text-muted align-middle"><i class="fa-solid fa-phone me-1"></i>โทรศัพท์</td>
+                    <td><input type="text" id="editRegPhone" class="form-control form-control-sm" value="${escapeHtml(r.phone || '')}"></td>
+                </tr>
+                <tr>
+                    <td class="text-muted align-middle"><i class="fa-solid fa-comment-dots me-1"></i>หมายเหตุ</td>
+                    <td><textarea id="editHealthNote" class="form-control form-control-sm" rows="2" placeholder="ระบุหมายเหตุเพิ่มเติมถึงกองคลัง (ถ้ามี)...">${escapeHtml(r.health_note || '')}</textarea></td>
+                </tr>
                 <tr><td class="text-muted"><i class="fa-solid fa-calendar me-1"></i>วันที่ยื่น</td><td class="align-middle">${dateStr}</td></tr>
-                <tr><td class="text-muted"><i class="fa-solid fa-circle-info me-1"></i>สถานะ</td><td class="align-middle"><span class="badge ${statusBadge}">${statusText}</span></td></tr>
             </table>
-            <div class="mt-4 pt-3 border-top text-end">
-                <button class="btn btn-sm btn-success px-4 rounded-pill shadow-sm" onclick="saveAndApproveReg('${r.id}')"><i class="fa-solid fa-check me-2"></i>บันทึกและอนุมัติ</button>
+            <div class="mt-4 pt-3 border-top d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <button class="btn btn-sm btn-outline-danger rounded-pill px-3" onclick="rejectReg('${r.id}')">
+                    <i class="fa-solid fa-xmark me-1"></i>ปฏิเสธคำขอ
+                </button>
+                <button class="btn btn-sm btn-primary px-4 rounded-pill shadow-sm fw-semibold" onclick="completeHealthStep('${r.id}')">
+                    <i class="fa-solid fa-paper-plane me-2"></i>เสร็จสิ้นการแก้ไข (ส่งต่อกองคลัง)
+                </button>
             </div>
         `;
-    } else {
+    }
+    // ====================================================
+    // STEP 2: กองคลัง ตรวจสอบข้อมูลจากกองสาธารณสุข และอนุมัติเข้าทะเบียนลูกค้า
+    // ====================================================
+    else if (r.status === 'pending_finance' && ctx.canDoStep2) {
         infoHtml = `
+            <div class="alert alert-primary bg-primary bg-opacity-10 border-primary border-opacity-25 py-2 px-3 mb-3 text-xs text-dark">
+                <i class="fa-solid fa-circle-check text-primary me-1"></i>
+                <b>คำแนะนำขั้นที่ 2 (กองคลัง):</b> กองสาธารณสุขตรวจสอบข้อมูลและเลือกค่าธรรมเนียมเรียบร้อยแล้ว โปรดตรวจสอบความถูกต้องและกดปุ่ม <b>"อนุมัติและบันทึกเข้าทะเบียนลูกค้า"</b>
+            </div>
+            <div class="p-3 rounded-3 mb-3" style="background:#f0fdf4; border:1px solid #86efac;">
+                <div class="text-xs text-muted mb-1"><i class="fa-solid fa-tags text-success me-1"></i>ประเภทและค่าธรรมเนียมที่กองสาธารณสุขกำหนด</div>
+                <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                    <span class="fw-bold text-dark fs-6">${escapeHtml(r.type || '-')}</span>
+                    <span class="badge bg-success fs-6 px-3 py-2">
+                        ${resolvedFee !== null ? `฿${formatMoney(resolvedFee)} / เดือน` : 'ไม่พบอัตราค่าธรรมเนียม'}
+                    </span>
+                </div>
+                ${r.health_checked_by ? `<div class="text-xs text-muted mt-2"><i class="fa-solid fa-user-doctor me-1"></i>ตรวจสอบโดย: <b>${escapeHtml(r.health_checked_by)}</b> (${formatThaiDateTime(r.health_checked_at)})</div>` : ''}
+                ${r.health_note ? `<div class="text-xs text-dark mt-1 bg-white p-2 rounded border"><b>หมายเหตุจากกองสาธารณสุข:</b> ${escapeHtml(r.health_note)}</div>` : ''}
+            </div>
             <table class="table table-sm table-borderless text-sm mb-0">
-                <tr><td class="text-muted" style="width:120px;"><i class="fa-solid fa-user me-1"></i>ชื่อ</td><td class="fw-semibold">${r.name || '-'}</td></tr>
-                <tr><td class="text-muted"><i class="fa-solid fa-house me-1"></i>บ้านเลขที่</td><td class="fw-semibold">${r.house_no || '-'} หมู่ ${r.moo || '-'}</td></tr>
-                <tr><td class="text-muted"><i class="fa-solid fa-building me-1"></i>ประเภท</td><td><span class="badge bg-light text-dark">${r.type || '-'}</span></td></tr>
-                <tr><td class="text-muted"><i class="fa-solid fa-phone me-1"></i>โทรศัพท์</td><td>${r.phone || '-'}</td></tr>
+                <tr><td class="text-muted" style="width:120px;"><i class="fa-solid fa-user me-1"></i>ชื่อ-นามสกุล</td><td class="fw-semibold">${escapeHtml(r.name || '-')}</td></tr>
+                <tr><td class="text-muted"><i class="fa-solid fa-house me-1"></i>บ้านเลขที่</td><td class="fw-semibold">${escapeHtml(r.house_no || '-')} หมู่ ${escapeHtml(r.moo || '-')}</td></tr>
+                <tr><td class="text-muted"><i class="fa-solid fa-phone me-1"></i>โทรศัพท์</td><td>${escapeHtml(r.phone || '-')}</td></tr>
                 <tr><td class="text-muted"><i class="fa-solid fa-calendar me-1"></i>วันที่ยื่น</td><td>${dateStr}</td></tr>
-                <tr><td class="text-muted"><i class="fa-solid fa-circle-info me-1"></i>สถานะ</td><td><span class="badge ${statusBadge}">${statusText}</span></td></tr>
+                <tr>
+                    <td class="text-muted align-middle"><i class="fa-solid fa-note-sticky me-1"></i>หมายเหตุกองคลัง</td>
+                    <td><input type="text" id="editFinanceNote" class="form-control form-control-sm" placeholder="ระบุหมายเหตุการอนุมัติ (ถ้ามี)..." value="${escapeHtml(r.finance_note || '')}"></td>
+                </tr>
+            </table>
+            <div class="mt-4 pt-3 border-top d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div class="d-flex gap-1">
+                    <button class="btn btn-sm btn-outline-warning text-dark rounded-pill px-3" onclick="returnToHealthStep('${r.id}')">
+                        <i class="fa-solid fa-rotate-left me-1"></i>ส่งกลับแก้ไข
+                    </button>
+                    <button class="btn btn-sm btn-outline-danger rounded-pill px-3" onclick="rejectReg('${r.id}')">
+                        <i class="fa-solid fa-xmark me-1"></i>ปฏิเสธ
+                    </button>
+                </div>
+                <button class="btn btn-sm btn-success px-4 rounded-pill shadow-sm fw-semibold" onclick="approveFinanceStep('${r.id}')">
+                    <i class="fa-solid fa-check-double me-2"></i>อนุมัติและบันทึกเข้าทะเบียนลูกค้า
+                </button>
+            </div>
+        `;
+    }
+    // ====================================================
+    // VIEW-ONLY MODE (รออีกกองหนึ่งดำเนินการ หรือ ดำเนินการเสร็จแล้ว)
+    // ====================================================
+    else {
+        let waitingNotice = '';
+        if (r.status === 'pending' && !ctx.canDoStep1) {
+            waitingNotice = `<div class="alert alert-warning py-2 px-3 mb-3 text-xs"><i class="fa-solid fa-clock me-1"></i>รายการนี้อยู่ใน <b>ขั้นตอนที่ 1</b> — รอเจ้าหน้าที่ <b>กองสาธารณสุขฯ</b> ตรวจสอบ แก้ไขข้อมูล และเลือกค่าธรรมเนียมก่อนส่งต่อมายังกองคลัง</div>`;
+        } else if (r.status === 'pending_finance' && !ctx.canDoStep2) {
+            waitingNotice = `<div class="alert alert-info py-2 px-3 mb-3 text-xs"><i class="fa-solid fa-paper-plane me-1"></i>รายการนี้ส่งต่อไปยัง <b>ขั้นตอนที่ 2 (กองคลัง)</b> เรียบร้อยแล้ว อยู่ระหว่างรอเจ้าหน้าที่ <b>กองคลัง</b> กดอนุมัติเพื่อบันทึกเข้าทะเบียนลูกค้า</div>`;
+        }
+
+        infoHtml = `
+            ${waitingNotice}
+            <table class="table table-sm table-borderless text-sm mb-0">
+                <tr><td class="text-muted" style="width:125px;"><i class="fa-solid fa-user me-1"></i>ชื่อ-นามสกุล</td><td class="fw-semibold">${escapeHtml(r.name || '-')}</td></tr>
+                <tr><td class="text-muted"><i class="fa-solid fa-house me-1"></i>บ้านเลขที่</td><td class="fw-semibold">${escapeHtml(r.house_no || '-')} หมู่ ${escapeHtml(r.moo || '-')}</td></tr>
+                <tr><td class="text-muted"><i class="fa-solid fa-building me-1"></i>ประเภท</td><td><span class="badge bg-light text-dark border">${escapeHtml(r.type || '-')}</span></td></tr>
+                <tr><td class="text-muted"><i class="fa-solid fa-tags me-1"></i>ค่าธรรมเนียม</td><td class="fw-bold text-success">${resolvedFee !== null ? `฿${formatMoney(resolvedFee)} / เดือน` : '<span class="text-muted fw-normal">ยังไม่กำหนด</span>'}</td></tr>
+                <tr><td class="text-muted"><i class="fa-solid fa-phone me-1"></i>โทรศัพท์</td><td>${escapeHtml(r.phone || '-')}</td></tr>
+                <tr><td class="text-muted"><i class="fa-solid fa-calendar me-1"></i>วันที่ยื่น</td><td>${dateStr}</td></tr>
+                <tr><td class="text-muted"><i class="fa-solid fa-circle-info me-1"></i>สถานะ</td><td>${getStatusBadgeHtml(r)}</td></tr>
+                ${r.health_note ? `<tr><td class="text-muted">หมายเหตุ สธ.</td><td>${escapeHtml(r.health_note)}</td></tr>` : ''}
+                ${r.finance_note ? `<tr><td class="text-muted">หมายเหตุ คลัง</td><td>${escapeHtml(r.finance_note)}</td></tr>` : ''}
+                ${r.status === 'rejected' && r.display_note ? `<tr><td class="text-muted text-danger">เหตุผลปฏิเสธ</td><td class="text-danger">${escapeHtml(r.display_note)}</td></tr>` : ''}
             </table>
         `;
     }
 
     document.getElementById('regDetailBody').innerHTML = `
-    <div class="row g-3">
-        <div class="col-md-6">
-            ${infoHtml}
+        ${buildModalStepTimeline(r)}
+        <div class="row g-3">
+            <div class="col-md-6">
+                ${infoHtml}
+            </div>
+            <div class="col-md-6">
+                ${imageHtml}
+                ${mapHtml}
+                ${!imageHtml && !mapHtml ? '<div class="text-center text-muted py-4"><i class="fa-solid fa-file-circle-xmark" style="font-size:2rem;opacity:.3;"></i><br><span class="text-sm">ไม่มีข้อมูลแนบ</span></div>' : ''}
+            </div>
         </div>
-        <div class="col-md-6">
-            ${imageHtml}
-            ${mapHtml}
-            ${!imageHtml && !mapHtml ? '<div class="text-center text-muted py-4"><i class="fa-solid fa-file-circle-xmark" style="font-size:2rem;opacity:.3;"></i><br><span class="text-sm">ไม่มีข้อมูลแนบ</span></div>' : ''}
-        </div>
-    </div>`;
+    `;
 
-    const modal = new bootstrap.Modal(document.getElementById('regDetailModal'));
+    const modalEl = document.getElementById('regDetailModal');
+    const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
     modal.show();
 
-    // Initialize map after modal is shown
     if (r.lat && r.lng) {
-        document.getElementById('regDetailModal').addEventListener('shown.bs.modal', function initMapOnce() {
+        modalEl.addEventListener('shown.bs.modal', function initMapOnce() {
             if (detailMap) { detailMap.remove(); detailMap = null; }
             detailMap = L.map('detailMap').setView([r.lat, r.lng], 16);
             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(detailMap);
-            L.marker([r.lat, r.lng]).addTo(detailMap).bindPopup(`<strong>${r.name}</strong><br>${r.house_no} ม.${r.moo}`).openPopup();
-            document.getElementById('regDetailModal').removeEventListener('shown.bs.modal', initMapOnce);
+            L.marker([r.lat, r.lng]).addTo(detailMap).bindPopup(`<strong>${escapeHtml(r.name)}</strong><br>${escapeHtml(r.house_no)} ม.${escapeHtml(r.moo)}`).openPopup();
+            modalEl.removeEventListener('shown.bs.modal', initMapOnce);
         });
     }
 }
 
-async function saveAndApproveReg(id) {
+// ====================================================
+// STEP 1 ACTION: กองสาธารณสุข กดเสร็จสิ้นการแก้ไข -> ส่งต่อกองคลัง (ยังไม่บันทึกเข้าทะเบียนลูกค้า)
+// ====================================================
+async function completeHealthStep(id) {
+    const ctx = getCurrentRegWorkflowContext();
+    if (!ctx.canDoStep1) {
+        Swal.fire('ไม่มีสิทธิ์ดำเนินการ', 'ขั้นตอนที่ 1 สำหรับเจ้าหน้าที่กองสาธารณสุขฯ เท่านั้น', 'error');
+        return;
+    }
+
+    const nameVal = (document.getElementById('editRegName')?.value || '').trim();
+    const houseNoVal = (document.getElementById('editRegHouseNo')?.value || '').trim();
+    const mooVal = (document.getElementById('editRegMoo')?.value || '').trim();
+    const phoneVal = (document.getElementById('editRegPhone')?.value || '').trim();
+    const healthNoteVal = (document.getElementById('editHealthNote')?.value || '').trim();
+
     const rateSelect = document.getElementById('editRegFeeRate');
     const selectedOpt = rateSelect ? rateSelect.options[rateSelect.selectedIndex] : null;
     const selectedType = (selectedOpt && selectedOpt.getAttribute('data-type')) || document.getElementById('editRegType')?.value || '';
     const selectedFeeRaw = (selectedOpt && selectedOpt.getAttribute('data-fee')) || document.getElementById('editRegFee')?.value || '';
 
+    if (!nameVal || !houseNoVal) {
+        Swal.fire('กรุณากรอกข้อมูลให้ครบถ้วน', 'โปรดระบุชื่อ-นามสกุล และบ้านเลขที่ให้สมบูรณ์', 'warning');
+        return;
+    }
+
     if (!rateSelect || !rateSelect.value || !selectedType || selectedFeeRaw === '') {
-        Swal.fire('กรุณาเลือกเรทค่าธรรมเนียม', 'โปรดเลือกเรทประเภทและราคาค่าธรรมเนียมขยะก่อนกดบันทึกและอนุมัติ', 'warning');
+        Swal.fire('กรุณาเลือกเรทค่าธรรมเนียม', 'โปรดเลือกเรทประเภทและราคาค่าธรรมเนียมขยะก่อนกดเสร็จสิ้นการแก้ไข', 'warning');
         return;
     }
 
     const selectedFee = Number(selectedFeeRaw) || 0;
 
     const result = await Swal.fire({
-        title: 'ยืนยันการบันทึกและอนุมัติ?',
-        html: `ระบบจะสร้างทะเบียนลูกค้าใหม่โดยกำหนด:<br><b>ประเภทบ้าน:</b> ${selectedType}<br><b>ค่าธรรมเนียม:</b> <span class="text-success fw-bold">฿${formatMoney(selectedFee)} / เดือน</span>`,
+        title: 'ยืนยันเสร็จสิ้นการแก้ไขและส่งต่อกองคลัง?',
+        html: `
+            <div class="text-start bg-light p-3 rounded-3 text-sm border">
+                <div><b>ชื่อผู้ขอ:</b> ${escapeHtml(nameVal)}</div>
+                <div><b>ที่อยู่:</b> บ้านเลขที่ ${escapeHtml(houseNoVal)} หมู่ ${escapeHtml(mooVal || '-')}</div>
+                <div><b>ประเภท:</b> ${escapeHtml(selectedType)}</div>
+                <div><b>ค่าธรรมเนียม:</b> <span class="text-success fw-bold">฿${formatMoney(selectedFee)} / เดือน</span></div>
+            </div>
+            <div class="text-xs text-muted mt-2">ระบบจะส่งข้อมูลนี้ต่อไปยัง <b>กองคลัง (ขั้นตอนที่ 2)</b> เพื่อกดอนุมัติและบันทึกเข้าทะเบียนลูกค้า</div>
+        `,
         icon: 'question',
         showCancelButton: true,
-        confirmButtonText: 'บันทึกและอนุมัติ',
+        confirmButtonText: '<i class="fa-solid fa-paper-plane me-1"></i>เสร็จสิ้นการแก้ไข (ส่งต่อกองคลัง)',
+        cancelButtonText: 'ยกเลิก',
+        confirmButtonColor: '#1a56db'
+    });
+    if (!result.isConfirmed) return;
+
+    Swal.fire({title: 'กำลังบันทึกและส่งต่อกองคลัง...', allowOutsideClick: false, didOpen: () => Swal.showLoading()});
+
+    try {
+        const reqs = getRegisterRequests();
+        const r = reqs.find(x => String(x.id) === String(id));
+        if (!r) { Swal.fire('ไม่พบข้อมูล', '', 'error'); return; }
+
+        r.name = nameVal;
+        r.house_no = houseNoVal;
+        r.moo = mooVal;
+        r.type = selectedType;
+        r.fee = selectedFee;
+        r.phone = phoneVal;
+        r.status = 'pending_finance';
+        r.health_checked_by = ctx.actorName;
+        r.health_checked_at = new Date().toISOString();
+        r.health_note = healthNoteVal;
+        r.return_reason = '';
+        r.returned_by = '';
+        r.returned_at = '';
+
+        await saveRegisterRequestDB(r);
+
+        const modal = bootstrap.Modal.getInstance(document.getElementById('regDetailModal'));
+        if (modal) modal.hide();
+
+        Swal.fire({
+            title: 'ส่งต่อกองคลังเรียบร้อยแล้ว!',
+            html: `บันทึกข้อมูลและอัตราค่าธรรมเนียม <b>฿${formatMoney(selectedFee)}/เดือน</b> เรียบร้อย<br>สถานะเปลี่ยนเป็น <span class="badge bg-primary">รอกองคลังอนุมัติ (ขั้นที่ 2)</span>`,
+            icon: 'success',
+            confirmButtonColor: '#1a56db'
+        });
+        await loadRegRequests();
+    } catch (err) {
+        console.error(err);
+        Swal.fire('เกิดข้อผิดพลาด', err.message || 'ไม่สามารถบันทึกข้อมูลได้', 'error');
+    }
+}
+
+// ====================================================
+// STEP 2 ACTION: กองคลัง กดอนุมัติ -> บันทึกข้อมูลเข้าระบบทะเบียนลูกค้า
+// ====================================================
+async function approveFinanceStep(id) {
+    const ctx = getCurrentRegWorkflowContext();
+    if (!ctx.canDoStep2) {
+        Swal.fire('ไม่มีสิทธิ์อนุมัติ', 'ขั้นตอนที่ 2 สำหรับเจ้าหน้าที่กองคลังเท่านั้น', 'error');
+        return;
+    }
+
+    const reqs = getRegisterRequests();
+    const r = reqs.find(x => String(x.id) === String(id));
+    if (!r) { Swal.fire('ไม่พบข้อมูล', '', 'error'); return; }
+
+    if (r.status !== 'pending_finance') {
+        Swal.fire('ยังไม่สามารถอนุมัติได้', 'คำขอนี้ต้องผ่านการตรวจสอบและเลือกค่าธรรมเนียมจากกองสาธารณสุข (ขั้นที่ 1) ก่อน', 'warning');
+        return;
+    }
+
+    const feeTypes = getWasteFeeTypes() || [];
+    const matchedFeeObj = feeTypes.find(f => f.type === r.type);
+    const finalFee = (r.fee !== undefined && r.fee !== null && r.fee !== '')
+        ? Number(r.fee)
+        : (matchedFeeObj ? Number(matchedFeeObj.fee) : 0);
+
+    if (!r.type || finalFee <= 0) {
+        Swal.fire('ข้อมูลค่าธรรมเนียมไม่ครบถ้วน', 'กรุณาส่งกลับให้กองสาธารณสุขเลือกประเภทและอัตราค่าธรรมเนียมก่อนอนุมัติ', 'warning');
+        return;
+    }
+
+    const financeNoteVal = (document.getElementById('editFinanceNote')?.value || '').trim();
+
+    const result = await Swal.fire({
+        title: 'ยืนยันอนุมัติและบันทึกเข้าทะเบียนลูกค้า?',
+        html: `
+            <div class="text-start bg-light p-3 rounded-3 text-sm border">
+                <div><b>ชื่อผู้ขอ:</b> ${escapeHtml(r.name)}</div>
+                <div><b>ที่อยู่:</b> บ้านเลขที่ ${escapeHtml(r.house_no)} หมู่ ${escapeHtml(r.moo || '-')}</div>
+                <div><b>ประเภท:</b> ${escapeHtml(r.type)}</div>
+                <div><b>ค่าธรรมเนียม:</b> <span class="text-success fw-bold">฿${formatMoney(finalFee)} / เดือน</span></div>
+                ${r.health_checked_by ? `<div class="text-xs text-muted mt-1">ผ่านการตรวจสอบขั้นที่ 1 โดย: ${escapeHtml(r.health_checked_by)}</div>` : ''}
+            </div>
+            <div class="text-xs text-success fw-semibold mt-2">เมื่อยืนยัน ระบบจะสร้างรหัสลูกค้าใหม่และบันทึกลงทะเบียนลูกค้าทันที</div>
+        `,
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonText: '<i class="fa-solid fa-check-double me-1"></i>อนุมัติและบันทึกเข้าทะเบียน',
         cancelButtonText: 'ยกเลิก',
         confirmButtonColor: '#057a55'
     });
     if (!result.isConfirmed) return;
 
-    Swal.fire({title:'กำลังดำเนินการ...',allowOutsideClick:false,didOpen:()=>Swal.showLoading()});
+    Swal.fire({title: 'กำลังอนุมัติและสร้างทะเบียนลูกค้า...', allowOutsideClick: false, didOpen: () => Swal.showLoading()});
 
     try {
-        const reqs = getRegisterRequests();
-        const r = reqs.find(x => String(x.id) === String(id));
-        if (!r) { Swal.fire('ไม่พบข้อมูล','','error'); return; }
-
-        // Update with new values from form including selected fee type
-        r.name = document.getElementById('editRegName').value || r.name;
-        r.house_no = document.getElementById('editRegHouseNo').value || r.house_no;
-        r.moo = document.getElementById('editRegMoo').value || r.moo;
-        r.type = selectedType;
-        r.phone = document.getElementById('editRegPhone').value || r.phone;
-        r.status = 'approved';
-
-        // Update status in Supabase
-        await saveRegisterRequestDB(r);
-
-        // Ensure fresh customer list before generating ID
         await fetchWasteCustomers();
+        const newCustId = generateCustomerId();
 
-        // Create new customer with selected type and fee
         const newCustomer = {
-            id: generateCustomerId(),
+            id: newCustId,
             house_no: r.house_no,
             moo: r.moo,
             name: r.name,
             id_card: '',
             phone: r.phone || '',
-            type: selectedType,
-            fee: selectedFee,
+            type: r.type,
+            fee: finalFee,
             start_date: new Date().toISOString().split('T')[0],
             status: 'active',
             lat: r.lat || null,
             lng: r.lng || null,
-            note: 'สร้างจากคำขอขึ้นทะเบียน'
+            note: `สร้างจากคำขอขึ้นทะเบียน (ตรวจ สธ.: ${r.health_checked_by || '-'} / อนุมัติคลัง: ${ctx.actorName})${financeNoteVal ? ' - ' + financeNoteVal : ''}`
         };
 
         await saveWasteCustomerDB(newCustomer);
-        
+
+        r.status = 'approved';
+        r.fee = finalFee;
+        r.finance_approved_by = ctx.actorName;
+        r.finance_approved_at = new Date().toISOString();
+        r.finance_note = financeNoteVal;
+        r.customer_id_created = newCustId;
+        await saveRegisterRequestDB(r);
+
         const modal = bootstrap.Modal.getInstance(document.getElementById('regDetailModal'));
-        if(modal) modal.hide();
+        if (modal) modal.hide();
 
         Swal.fire({
-            title: 'อนุมัติสำเร็จ!',
-            html: `สร้างทะเบียนลูกค้าใหม่เรียบร้อย<br><b>ประเภทบ้าน:</b> ${selectedType} (฿${formatMoney(selectedFee)}/เดือน)`,
+            title: 'อนุมัติและบันทึกเข้าทะเบียนลูกค้าสำเร็จ!',
+            html: `สร้างทะเบียนลูกค้าใหม่เรียบร้อยแล้ว<br><b>รหัสลูกค้า:</b> <span class="text-primary fw-bold">${escapeHtml(newCustId)}</span><br><b>ประเภทบ้าน:</b> ${escapeHtml(r.type)} (฿${formatMoney(finalFee)}/เดือน)`,
             icon: 'success',
             confirmButtonColor: '#057a55'
         });
         await loadRegRequests();
-    } catch(err) {
+    } catch (err) {
         console.error(err);
         Swal.fire('เกิดข้อผิดพลาด', err.message || 'ไม่สามารถดำเนินการได้', 'error');
     }
 }
 
-async function approveReg(id) {
-    // เปิดหน้าต่างรายละเอียดคำขอเพื่อให้เจ้าหน้าที่ตรวจสอบและเลือกเรทราคาค่าธรรมเนียมขยะก่อนอนุมัติ
-    await viewRegDetail(id);
-}
+// ====================================================
+// STEP 2 OPTIONAL: กองคลัง ส่งกลับให้กองสาธารณสุขแก้ไขใหม่
+// ====================================================
+async function returnToHealthStep(id) {
+    const ctx = getCurrentRegWorkflowContext();
+    if (!ctx.canDoStep2) {
+        Swal.fire('ไม่มีสิทธิ์ดำเนินการ', 'เฉพาะเจ้าหน้าที่กองคลังเท่านั้น', 'error');
+        return;
+    }
 
-async function rejectReg(id) {
-    const result = await Swal.fire({title:'ปฏิเสธคำขอ?',input:'text',inputPlaceholder:'ระบุเหตุผล...',showCancelButton:true,cancelButtonText:'ยกเลิก',confirmButtonColor:'#c81e1e',confirmButtonText:'ปฏิเสธ'});
+    const result = await Swal.fire({
+        title: 'ส่งกลับให้กองสาธารณสุขแก้ไข?',
+        input: 'text',
+        inputPlaceholder: 'ระบุสิ่งที่ต้องการให้กองสาธารณสุขแก้ไข/ตรวจสอบเพิ่มเติม...',
+        inputValidator: (v) => !v || !v.trim() ? 'กรุณาระบุเหตุผลในการส่งกลับแก้ไข' : null,
+        showCancelButton: true,
+        confirmButtonText: 'ส่งกลับแก้ไข',
+        cancelButtonText: 'ยกเลิก',
+        confirmButtonColor: '#d97706'
+    });
     if (!result.isConfirmed) return;
 
-    Swal.fire({title:'กำลังดำเนินการ...',allowOutsideClick:false,didOpen:()=>Swal.showLoading()});
-
+    Swal.fire({title: 'กำลังส่งกลับคำขอ...', allowOutsideClick: false, didOpen: () => Swal.showLoading()});
     try {
         const reqs = getRegisterRequests();
         const r = reqs.find(x => String(x.id) === String(id));
-        if (!r) { Swal.fire('ไม่พบข้อมูล','','error'); return; }
+        if (!r) { Swal.fire('ไม่พบข้อมูล', '', 'error'); return; }
 
+        r.status = 'pending';
+        r.return_reason = result.value.trim();
+        r.returned_by = ctx.actorName;
+        r.returned_at = new Date().toISOString();
+        await saveRegisterRequestDB(r);
+
+        const modal = bootstrap.Modal.getInstance(document.getElementById('regDetailModal'));
+        if (modal) modal.hide();
+
+        Swal.fire({title: 'ส่งกลับให้กองสาธารณสุขแก้ไขแล้ว', icon: 'info', confirmButtonColor: '#1a56db'});
+        await loadRegRequests();
+    } catch (err) {
+        console.error(err);
+        Swal.fire('เกิดข้อผิดพลาด', err.message || 'ไม่สามารถดำเนินการได้', 'error');
+    }
+}
+
+async function rejectReg(id) {
+    const ctx = getCurrentRegWorkflowContext();
+    const reqs = getRegisterRequests();
+    const r = reqs.find(x => String(x.id) === String(id));
+    if (!r) { Swal.fire('ไม่พบข้อมูล', '', 'error'); return; }
+
+    if (r.status === 'pending' && !ctx.canDoStep1) {
+        Swal.fire('ไม่มีสิทธิ์ดำเนินการ', 'คำขอขั้นที่ 1 สามารถจัดการได้โดยกองสาธารณสุขฯ เท่านั้น', 'error');
+        return;
+    }
+    if (r.status === 'pending_finance' && !ctx.canDoStep2) {
+        Swal.fire('ไม่มีสิทธิ์ดำเนินการ', 'คำขอขั้นที่ 2 สามารถจัดการได้โดยกองคลังเท่านั้น', 'error');
+        return;
+    }
+
+    const result = await Swal.fire({
+        title: 'ปฏิเสธคำขอ?',
+        input: 'text',
+        inputPlaceholder: 'ระบุเหตุผลในการปฏิเสธ...',
+        showCancelButton: true,
+        cancelButtonText: 'ยกเลิก',
+        confirmButtonColor: '#c81e1e',
+        confirmButtonText: 'ปฏิเสธคำขอ'
+    });
+    if (!result.isConfirmed) return;
+
+    Swal.fire({title: 'กำลังดำเนินการ...', allowOutsideClick: false, didOpen: () => Swal.showLoading()});
+
+    try {
         r.status = 'rejected';
-        r.note = result.value || 'ปฏิเสธ';
+        r.display_note = result.value || 'ปฏิเสธ';
+        r.rejected_by = ctx.actorName;
+        r.rejected_at = new Date().toISOString();
 
         await saveRegisterRequestDB(r);
-        
-        Swal.fire({title:'ปฏิเสธคำขอแล้ว',icon:'warning',confirmButtonColor:'#c81e1e'});
+
+        const modal = bootstrap.Modal.getInstance(document.getElementById('regDetailModal'));
+        if (modal) modal.hide();
+
+        Swal.fire({title: 'ปฏิเสธคำขอแล้ว', icon: 'warning', confirmButtonColor: '#c81e1e'});
         await loadRegRequests();
-    } catch(err) {
+    } catch (err) {
         console.error(err);
         Swal.fire('เกิดข้อผิดพลาด', err.message || 'ไม่สามารถดำเนินการได้', 'error');
     }
@@ -481,7 +1198,7 @@ async function deleteRegRequest(id) {
 
     const result = await Swal.fire({
         title: 'ยืนยันการลบคำขอ?',
-        html: `ต้องการลบคำขอขึ้นทะเบียนของ<br><b>${label}</b> หรือไม่?`,
+        html: `ต้องการลบคำขอขึ้นทะเบียนของ<br><b>${escapeHtml(label)}</b> หรือไม่?`,
         icon: 'warning',
         showCancelButton: true,
         confirmButtonColor: '#dc2626',

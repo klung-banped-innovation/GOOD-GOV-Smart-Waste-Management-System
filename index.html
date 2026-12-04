@@ -865,8 +865,8 @@
                     throw new Error("ระบบฐานข้อมูลไม่พร้อมใช้งาน");
                 }
 
-                // ค้นหาจากตาราง Staff
-                const { data, error } = await supabaseClient
+                // 1. ค้นหาจากตาราง Staff หลัก และตาราง waste_staff
+                let { data, error } = await supabaseClient
                     .from('Staff')
                     .select('*')
                     .eq('username', username)
@@ -876,18 +876,63 @@
 
                 if (error) throw error;
 
+                // ดึงข้อมูลสิทธิ์ของระบบขยะจากตาราง waste_staff (ถ้ามี)
+                let wasteStaffRec = null;
+                let wasteRole = null;
+                let wastePermissions = null;
+                try {
+                    const { data: wsRows } = await supabaseClient
+                        .from('waste_staff')
+                        .select('*')
+                        .eq('username', username)
+                        .eq('status', 'active');
+                    if (wsRows && wsRows.length > 0) {
+                        const row = wsRows[0];
+                        let cleanRole = String(row.role || 'Officer');
+                        let meta = {};
+                        if (cleanRole.includes('||')) {
+                            const parts = cleanRole.split('||');
+                            cleanRole = parts[0] || 'Officer';
+                            try { meta = JSON.parse(parts.slice(1).join('||')) || {}; } catch (e) {}
+                        }
+                        // หากไม่พบในตาราง Staff หลัก แต่พบใน waste_staff และรหัสผ่านตรงกัน ให้เข้าสู่ระบบได้ทันที
+                        if (!data && meta.password && String(meta.password) === String(password)) {
+                            data = {
+                                id: row.id,
+                                first_name: meta.first_name || row.name || username,
+                                last_name: meta.last_name || '',
+                                role: cleanRole === 'Admin' ? 'Department Head' : 'Officer',
+                                department: meta.department || 'กองคลัง',
+                                avatar_url: row.profile_image_url || '',
+                                email: meta.email || ''
+                            };
+                        }
+                        if (data) {
+                            wasteStaffRec = row;
+                            wasteRole = cleanRole;
+                            wastePermissions = meta.permissions || null;
+                        }
+                    }
+                } catch (wsErr) {
+                    console.warn('waste_staff lookup error:', wsErr);
+                }
+
                 if (!data) {
                     throw new Error("ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง หรือบัญชีถูกระงับ");
                 }
 
-                // บันทึก Session
+                // บันทึก Session พร้อมสิทธิ์ระบบขยะ
+                const fullName = `${data.first_name || ''} ${data.last_name || ''}`.trim() || (wasteStaffRec ? wasteStaffRec.name : username);
                 const userInfo = {
                     id: data.id,
-                    name: `${data.first_name} ${data.last_name}`,
+                    username: username,
+                    name: fullName,
                     role: data.role,
                     dept: data.department,
                     avatar: data.avatar_url,
-                    email: data.email
+                    email: data.email,
+                    waste_role: wasteRole,
+                    waste_permissions: wastePermissions
                 };
 
                 localStorage.setItem('sgov_user', JSON.stringify(userInfo));
@@ -914,9 +959,11 @@
                 // Redirect ตามบทบาทหรือกอง
                 if (data.role === 'Super Admin') {
                     window.location.href = 'dashboard.html';
-                } else if (data.department === 'กองคลัง') {
-                    window.location.href = 'finance.html';
-                } else if (data.department === 'กองช่าง') {
+                } else if (String(data.department || '').includes('คลัง')) {
+                    window.location.href = 'waste-dashboard.html';
+                } else if (String(data.department || '').includes('สาธารณสุข')) {
+                    window.location.href = wasteStaffRec ? 'waste-register-request.html' : 'health.html';
+                } else if (String(data.department || '').includes('ช่าง')) {
                     window.location.href = 'publicworks.html';
                 } else {
                     window.location.href = 'dashboard.html';

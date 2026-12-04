@@ -767,12 +767,13 @@
                         
                         const debtEl = document.getElementById('heroDebtAmount');
                         debtEl.className = "fw-bold text-warning mt-2";
-                        debtEl.style.fontSize = "1.6rem";
-                        debtEl.innerText = `ท่านอยู่นอกเขตตำบล`;
+                        debtEl.style.fontSize = "1.25rem";
+                        debtEl.style.lineHeight = "1.4";
+                        debtEl.innerText = `อยู่นอกเขตพื้นที่เทศบาลเมืองบ้านเป็ด`;
                         
-                        if (heroAddressEl) heroAddressEl.innerText = "-";
+                        if (heroAddressEl) heroAddressEl.style.display = 'none';
                         
-                        document.getElementById('heroDebtDetail').innerHTML = `แต่สามารถชำระค่าขยะให้กับบ้านที่อยู่ในเขตตำบล<br>จากปุ่มด้านล่างนี้ (ยอดจะไม่แสดง)`;
+                        document.getElementById('heroDebtDetail').innerHTML = `แต่สามารถชำระค่าธรรมเนียมขยะที่อยู่ในพื้นที่เทศบาลเมืองบ้านเป็ด<br>จากปุ่มด้านล่างนี้`;
                         document.getElementById('heroPaymentBox').style.borderTop = "4px solid #f59e0b";
                     } else if (sHouseNo || sName) {
                         // Find customer
@@ -1545,34 +1546,9 @@
         // GAS URL for Register Image Upload
         const REGISTER_UPLOAD_GAS_URL = "https://script.google.com/macros/s/AKfycbwC1WZ5eIPRs7TsMxQMsmExxBfbGkPc50bteuYtxLRvnAWCI6qzskrZzXQxR8wXYQ3b/exec";
 
-        let registerMap = null;
-        let registerMarker = null;
-
-        // Initialize Map when modal is opened
         document.addEventListener('DOMContentLoaded', () => {
             const modalEl = document.getElementById('registerWasteModal');
             if (modalEl) {
-                modalEl.addEventListener('shown.bs.modal', async function () {
-                    if (!registerMap) {
-                        registerMap = L.map('regMap').setView([13.736717, 100.523186], 13);
-                        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(registerMap);
-                        registerMarker = L.marker([13.736717, 100.523186], { draggable: true }).addTo(registerMap);
-                        
-                        registerMarker.on('dragend', function (e) {
-                            const pos = registerMarker.getLatLng();
-                            document.getElementById('regLat').value = pos.lat;
-                            document.getElementById('regLng').value = pos.lng;
-                        });
-
-                        // Auto-fetch current location
-                        setTimeout(() => {
-                            getCurrentLocation();
-                        }, 500);
-                    } else {
-                        registerMap.invalidateSize();
-                    }
-                });
-
                 modalEl.addEventListener('hidden.bs.modal', function () {
                     if (window.openedRegisterFromLinkModal) {
                         window.openedRegisterFromLinkModal = false;
@@ -1589,33 +1565,6 @@
             }
         });
 
-        function getCurrentLocation() {
-            if (navigator.geolocation) {
-                Swal.fire({title: 'กำลังค้นหาตำแหน่ง...', allowOutsideClick: false, didOpen: () => Swal.showLoading()});
-                navigator.geolocation.getCurrentPosition(
-                    (position) => {
-                        Swal.close();
-                        const lat = position.coords.latitude;
-                        const lng = position.coords.longitude;
-                        document.getElementById('regLat').value = lat;
-                        document.getElementById('regLng').value = lng;
-                        
-                        if (registerMap && registerMarker) {
-                            registerMap.setView([lat, lng], 16);
-                            registerMarker.setLatLng([lat, lng]);
-                        }
-                    },
-                    (error) => {
-                        Swal.close();
-                        Swal.fire('เกิดข้อผิดพลาด', 'ไม่สามารถดึงตำแหน่งได้ กรุณาตรวจสอบการตั้งค่า Location ของอุปกรณ์', 'error');
-                    },
-                    { enableHighAccuracy: true, timeout: 10000 }
-                );
-            } else {
-                Swal.fire('ไม่รองรับ', 'เบราว์เซอร์ของคุณไม่รองรับการดึงตำแหน่ง', 'warning');
-            }
-        }
-
         async function submitRegisterRequest(event) {
             event.preventDefault();
             
@@ -1629,16 +1578,7 @@
                 const name = document.getElementById('regName').value.trim();
                 const phone = document.getElementById('regPhone').value.trim();
                 const type = document.getElementById('regType').value;
-                const lat = document.getElementById('regLat').value || null;
-                const lng = document.getElementById('regLng').value || null;
                 const imageFile = document.getElementById('regImage').files[0];
-                
-                if (!lat || !lng) {
-                    Swal.fire('กรุณาระบุตำแหน่ง', 'โปรดกด "ดึงตำแหน่งปัจจุบัน" หรือลากหมุดบนแผนที่', 'warning');
-                    btn.disabled = false;
-                    btn.innerHTML = 'ส่งคำขอขึ้นทะเบียน';
-                    return;
-                }
 
                 let imageUrl = null;
 
@@ -1681,8 +1621,8 @@
                     moo: moo,
                     type: type,
                     phone: phone,
-                    lat: lat,
-                    lng: lng,
+                    lat: null,
+                    lng: null,
                     image_url: imageUrl,
                     status: 'pending',
                     line_user_id: lineUserId
@@ -1713,7 +1653,6 @@
                 const modal = bootstrap.Modal.getInstance(document.getElementById('registerWasteModal'));
                 if(modal) modal.hide();
                 document.getElementById('registerForm').reset();
-                if(registerMap) registerMap.setView([13.736717, 100.523186], 13);
 
                 if (typeof loadDynamicRequests === 'function') loadDynamicRequests();
                 if (typeof loadLinkModalRegisterStatus === 'function') loadLinkModalRegisterStatus();
@@ -2084,20 +2023,10 @@
                             <label class="form-label text-sm fw-semibold">เบอร์โทรศัพท์ติดต่อ</label>
                             <input type="tel" class="form-control form-control-sm" id="regPhone" required placeholder="08X-XXX-XXXX">
                         </div>
-                        <div class="mb-3">
+                        <div class="mb-4">
                             <label class="form-label text-sm fw-semibold">รูปภาพสถานที่ (ถ้ามี)</label>
                             <input type="file" class="form-control form-control-sm" id="regImage" accept="image/jpeg,image/png">
                             <div class="form-text" style="font-size:0.75rem;">รองรับเฉพาะไฟล์ JPG, PNG ขนาดไม่เกิน 5MB</div>
-                        </div>
-                        <div class="mb-4">
-                            <label class="form-label text-sm fw-semibold d-flex justify-content-between">
-                                <span>พิกัดตำแหน่ง <span class="text-danger">*</span></span>
-                                <a href="#" class="text-decoration-none text-primary" onclick="getCurrentLocation(); return false;"><i class="fa-solid fa-location-crosshairs me-1"></i>ดึงตำแหน่งปัจจุบัน</a>
-                            </label>
-                            <div id="regMap" style="height: 180px; width: 100%; border-radius: 8px; border: 1px solid #dee2e6; background: #e9ecef;" class="mb-2"></div>
-                            <input type="hidden" id="regLat">
-                            <input type="hidden" id="regLng">
-                            <div class="form-text" style="font-size:0.75rem;"><i class="fa-solid fa-circle-info me-1"></i>สามารถลากหมุดสีแดงเพื่อปรับตำแหน่งให้แม่นยำได้</div>
                         </div>
                         <button type="submit" class="btn btn-primary w-100 rounded-pill fw-bold" id="btnSubmitRegister" style="background:#10b981; border:none;">ส่งคำขอขึ้นทะเบียน</button>
                     </form>

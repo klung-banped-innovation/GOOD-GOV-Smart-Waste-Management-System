@@ -344,6 +344,7 @@ document.addEventListener('DOMContentLoaded', async function() {
         const fetchPromise = Promise.all([
             fetchWasteFeeTypes(),
             fetchWastePayments(),
+            (typeof fetchWasteExemptions === 'function' ? fetchWasteExemptions() : Promise.resolve()),
             fetchMonthlyStatus(),
             fetchWasteCustomers(),
             (typeof fetchLineNotifiedPayments === 'function' ? fetchLineNotifiedPayments() : Promise.resolve())
@@ -385,6 +386,10 @@ document.addEventListener('DOMContentLoaded', async function() {
         console.error(e);
         Swal.close();
     }
+
+    window.addEventListener('waste:realtime-updated', function() {
+        renderReports('pageChange');
+    });
 });
 
 function formatThaiDateShort(dateStr) {
@@ -433,7 +438,7 @@ function renderReports(source) {
             var pass = true;
             if (startDate && p.date < startDate) pass = false;
             if (endDate && p.date > endDate) pass = false;
-            if (searchReceipt && (!p.receipt_no || !p.receipt_no.toLowerCase().includes(searchReceipt))) pass = false;
+            if (searchReceipt && (!p.receipt_no || !p.receipt_no.toLowerCase().includes(searchReceipt)) && (!p.elaas_receipt_no || !String(p.elaas_receipt_no).toLowerCase().includes(searchReceipt))) pass = false;
             if (searchPayer && (!p.customer_name || !p.customer_name.toLowerCase().includes(searchPayer))) pass = false;
             if (searchStaff && p.staff !== searchStaff) pass = false;
             if (currentAllYearFilter !== 'all' && p.fiscal_year !== currentAllYearFilter) pass = false;
@@ -547,10 +552,12 @@ function renderReports(source) {
             }
             var bellClass = isLineNotified ? 'btn-success' : 'btn-warning';
 
+            var elaasBadge = buildElaasReceiptRowHtml(p, isCancelled);
+
             allRows += '<tr' + rowClass + '>' +
                 '<td class="ps-4">' + printSlipBtn + '</td>' +
                 '<td class="text-xs">' + formatThaiDateShort(p.date) + ' ' + (p.time||'') + '</td>' +
-                '<td class="fw-semibold text-xs">' + p.receipt_no + statusBadge + '</td>' +
+                '<td class="fw-semibold text-xs">' + p.receipt_no + statusBadge + elaasBadge + '</td>' +
                 '<td class="text-xs">' + hNo + '</td>' +
                 '<td>' + p.customer_name + '</td>' +
                 '<td class="text-xs">' + monthsDisplay + '</td>' +
@@ -617,10 +624,11 @@ function renderReports(source) {
                 isLineNotified = notifiedPaymentIds.has(p.id);
             }
             var bellClass = isLineNotified ? 'btn-success' : 'btn-warning';
+            var dailyElaasBadge = buildElaasReceiptRowHtml(p, isCancelled);
 
             rows += '<tr' + rowClass + '>' +
                 '<td class="ps-4">' + printSlipBtn + '</td>' +
-                '<td class="fw-semibold text-xs">' + p.receipt_no + statusBadge + '</td>' +
+                '<td class="fw-semibold text-xs">' + p.receipt_no + statusBadge + dailyElaasBadge + '</td>' +
                 '<td class="text-xs">' + hNo + '</td>' +
                 '<td>' + p.customer_name + '</td>' +
                 '<td class="text-end fw-semibold">฿' + formatMoneyDecimal(p.amount) + '</td>' +
@@ -837,6 +845,214 @@ async function promptCancelExemption(exemptionId) {
         } catch (e) {
             console.error(e);
             Swal.fire('เกิดข้อผิดพลาด', `ไม่สามารถยกเลิกได้: ${e.message || e}\nกรุณาลองใหม่`, 'error');
+        }
+    }
+}
+
+// ============================================
+// RETROACTIVE E-LAAS RECEIPT ATTACHMENT
+// ============================================
+function buildElaasReceiptRowHtml(p, isCancelled) {
+    if (!p) return '';
+    var hasNo = !!p.elaas_receipt_no;
+    var hasUrl = !!p.elaas_receipt_url;
+    var html = '<div class="text-primary fw-normal mt-1 d-flex align-items-center flex-wrap gap-1" style="font-size:0.7rem;">';
+
+    if (hasNo) {
+        html += '<span>E-Laas: ' + p.elaas_receipt_no + '</span>';
+    }
+
+    if (hasUrl) {
+        html += '<a href="' + p.elaas_receipt_url + '" target="_blank" class="badge bg-info text-white text-decoration-none" title="ดูไฟล์ใบเสร็จ E-Laas"><i class="fa-solid fa-paperclip me-1"></i>ไฟล์ E-Laas</a>';
+        if (!isCancelled) {
+            html += '<button type="button" class="badge bg-light text-secondary border" style="cursor:pointer;" onclick="openAttachElaasModal(\'' + p.id + '\')" title="แก้ไขเลข/เปลี่ยนไฟล์ใบเสร็จ E-Laas"><i class="fa-solid fa-pen"></i></button>';
+        }
+    } else if (!isCancelled) {
+        html += '<button type="button" class="badge bg-white text-primary border border-primary" style="cursor:pointer; font-weight:500;" onclick="openAttachElaasModal(\'' + p.id + '\')" title="แนบไฟล์ใบเสร็จ E-Laas ย้อนหลัง"><i class="fa-solid fa-upload me-1"></i>แนบไฟล์ E-Laas</button>';
+    }
+
+    html += '</div>';
+    return html;
+}
+
+function handleReportElaasFilePreview(input) {
+    var previewDiv = document.getElementById('reportElaasFilePreview');
+    if (!previewDiv) return;
+    var file = input && input.files && input.files[0];
+    if (!file) {
+        previewDiv.style.display = 'none';
+        previewDiv.innerHTML = '';
+        return;
+    }
+
+    var isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    var isImage = file.type.indexOf('image/') === 0 || /\.(jpg|jpeg|png|gif|webp)$/i.test(file.name);
+    if (!isPdf && !isImage) {
+        Swal.showValidationMessage('กรุณาเลือกไฟล์ PDF หรือไฟล์รูปภาพเท่านั้น');
+        input.value = '';
+        previewDiv.style.display = 'none';
+        previewDiv.innerHTML = '';
+        return;
+    }
+
+    var sizeKB = (file.size / 1024).toFixed(1);
+    if (isPdf) {
+        previewDiv.style.display = 'block';
+        previewDiv.innerHTML =
+            '<div class="d-flex align-items-center justify-content-between p-2 border rounded bg-light">' +
+                '<div class="d-flex align-items-center gap-2 text-truncate">' +
+                    '<i class="fa-solid fa-file-pdf text-danger fa-lg"></i>' +
+                    '<div class="text-truncate" style="font-size:0.82rem;">' +
+                        '<div class="fw-semibold text-dark text-truncate">' + file.name + '</div>' +
+                        '<small class="text-muted">ไฟล์ PDF (' + sizeKB + ' KB)</small>' +
+                    '</div>' +
+                '</div>' +
+                '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 ms-2" onclick="clearReportElaasFile()" title="ลบไฟล์แนบ"><i class="fa-solid fa-xmark"></i></button>' +
+            '</div>';
+    } else {
+        var reader = new FileReader();
+        reader.onload = function(e) {
+            previewDiv.style.display = 'block';
+            previewDiv.innerHTML =
+                '<div class="d-flex align-items-center justify-content-between p-2 border rounded bg-light">' +
+                    '<div class="d-flex align-items-center gap-2 text-truncate">' +
+                        '<img src="' + e.target.result + '" alt="Preview" style="width:42px;height:42px;object-fit:cover;border-radius:6px;border:1px solid #dee2e6;">' +
+                        '<div class="text-truncate" style="font-size:0.82rem;">' +
+                            '<div class="fw-semibold text-dark text-truncate">' + file.name + '</div>' +
+                            '<small class="text-muted">รูปภาพ (' + sizeKB + ' KB)</small>' +
+                        '</div>' +
+                    '</div>' +
+                    '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 ms-2" onclick="clearReportElaasFile()" title="ลบไฟล์แนบ"><i class="fa-solid fa-xmark"></i></button>' +
+                '</div>';
+        };
+        reader.readAsDataURL(file);
+    }
+}
+
+function clearReportElaasFile() {
+    var input = document.getElementById('reportElaasFile');
+    var previewDiv = document.getElementById('reportElaasFilePreview');
+    if (input) input.value = '';
+    if (previewDiv) {
+        previewDiv.style.display = 'none';
+        previewDiv.innerHTML = '';
+    }
+}
+
+function readReportFileAsDataURL(file) {
+    return new Promise(function(resolve, reject) {
+        var reader = new FileReader();
+        reader.onload = function() { resolve(reader.result); };
+        reader.onerror = function(err) { reject(err); };
+        reader.readAsDataURL(file);
+    });
+}
+
+async function openAttachElaasModal(paymentId) {
+    var payments = getWastePayments();
+    var p = payments.find(function(x) { return x.id === paymentId; });
+    if (!p) return;
+
+    var currentFileHtml = p.elaas_receipt_url
+        ? '<div class="mb-2"><small class="text-muted">ไฟล์ปัจจุบัน:</small> <a href="' + p.elaas_receipt_url + '" target="_blank" class="badge bg-info text-white text-decoration-none"><i class="fa-solid fa-paperclip me-1"></i>ดูไฟล์ใบเสร็จ E-Laas เดิม</a></div>'
+        : '';
+
+    var res = await Swal.fire({
+        title: 'แนบใบเสร็จ E-Laas ย้อนหลัง',
+        html:
+            '<div style="text-align:left; margin-bottom:14px; background:#f8f9fa; padding:10px 12px; border-radius:8px; font-size:0.9rem;">' +
+                '<div><b>เลขที่ใบเสร็จจากระบบ:</b> <span class="text-primary fw-bold">' + (p.receipt_no || '-') + '</span></div>' +
+                '<div><b>ผู้ชำระ:</b> ' + (p.customer_name || '-') + ' (' + (p.house_no || '-') + ')</div>' +
+                '<div><b>ยอดชำระ:</b> ฿' + formatMoneyDecimal(p.amount) + '</div>' +
+            '</div>' +
+            '<div style="text-align:left; margin-bottom:12px;">' +
+                '<label class="form-label fw-bold mb-1">เลขที่ใบเสร็จจาก E-Laas</label>' +
+                '<input type="text" id="reportElaasReceiptNo" class="form-control" value="' + (p.elaas_receipt_no || '').replace(/"/g, '&quot;') + '" placeholder="กรอกเลขที่ใบเสร็จจาก E-Laas...">' +
+            '</div>' +
+            '<div style="text-align:left;">' +
+                '<label class="form-label fw-bold mb-1"><i class="fa-solid fa-paperclip text-primary me-1"></i>แนบใบเสร็จ E-Laas <small class="text-muted fw-normal">(ไฟล์ PDF หรือ ภาพถ่าย)</small></label>' +
+                currentFileHtml +
+                '<input type="file" id="reportElaasFile" class="form-control form-control-sm" accept="application/pdf,image/*,.pdf,.jpg,.jpeg,.png" onchange="handleReportElaasFilePreview(this)">' +
+                '<div id="reportElaasFilePreview" class="mt-2" style="display:none;"></div>' +
+            '</div>',
+        showCancelButton: true,
+        confirmButtonText: '<i class="fa-solid fa-save me-1"></i>บันทึกข้อมูล',
+        cancelButtonText: 'ยกเลิก',
+        confirmButtonColor: '#057a55',
+        preConfirm: async function() {
+            var elaasNo = (document.getElementById('reportElaasReceiptNo').value || '').trim();
+            var fileInput = document.getElementById('reportElaasFile');
+            var file = fileInput && fileInput.files && fileInput.files[0] ? fileInput.files[0] : null;
+
+            if (!elaasNo && !file && !p.elaas_receipt_url) {
+                Swal.showValidationMessage('กรุณากรอกเลขที่ใบเสร็จจาก E-Laas หรือเลือกไฟล์แนบ');
+                return false;
+            }
+
+            Swal.showLoading();
+            var uploadedUrl = p.elaas_receipt_url || null;
+            if (file) {
+                try {
+                    var dataUrl = await readReportFileAsDataURL(file);
+                    var fileData = {
+                        name: file.name,
+                        mimeType: file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
+                        dataUrl: dataUrl,
+                        base64: dataUrl.indexOf(',') > -1 ? dataUrl.split(',')[1] : dataUrl
+                    };
+                    p.elaas_receipt_no = elaasNo || p.elaas_receipt_no || null;
+                    if (typeof uploadSingleElaasFileToDrive === 'function') {
+                        uploadedUrl = await uploadSingleElaasFileToDrive(p, fileData);
+                    } else {
+                        uploadedUrl = dataUrl;
+                    }
+                } catch (err) {
+                    Swal.hideLoading();
+                    Swal.showValidationMessage('ไม่สามารถอ่านไฟล์แนบได้ กรุณาลองใหม่');
+                    return false;
+                }
+            }
+
+            p.elaas_receipt_no = elaasNo || null;
+            if (uploadedUrl) {
+                p.elaas_receipt_url = uploadedUrl;
+            }
+
+            try {
+                await saveWastePaymentDB(p);
+                if (typeof supabaseClient !== 'undefined' && supabaseClient && uploadedUrl) {
+                    await supabaseClient.from('waste_payments').update({
+                        elaas_receipt_no: p.elaas_receipt_no,
+                        elaas_receipt_url: p.elaas_receipt_url
+                    }).eq('id', p.id);
+                }
+            } catch (saveErr) {
+                console.warn('Save E-Laas receipt warning:', saveErr);
+            }
+
+            if (typeof logWasteActivity === 'function') {
+                logWasteActivity({
+                    category: 'payment',
+                    action_type: 'UPDATE',
+                    action_label: 'แนบใบเสร็จ E-Laas ย้อนหลัง',
+                    module: 'รายงานรายรับ',
+                    module_key: 'waste-reports',
+                    target_id: p.receipt_no || p.id,
+                    target_name: (p.customer_name || '-') + ' (' + (p.house_no || '-') + ')',
+                    detail: 'บันทึกใบเสร็จ E-Laas ย้อนหลังสำหรับใบเสร็จระบบ ' + (p.receipt_no || p.id) + (p.elaas_receipt_no ? ' (เลข E-Laas: ' + p.elaas_receipt_no + ')' : '') + (file ? ' พร้อมแนบไฟล์ ' + file.name : '')
+                });
+            }
+
+            return true;
+        }
+    });
+
+    if (res.isConfirmed) {
+        renderReports();
+        if (typeof showToast === 'function') {
+            showToast('บันทึกข้อมูลใบเสร็จ E-Laas สำเร็จ', 'success');
+        } else {
+            Swal.fire('สำเร็จ', 'บันทึกข้อมูลใบเสร็จ E-Laas เรียบร้อยแล้ว', 'success');
         }
     }
 }
