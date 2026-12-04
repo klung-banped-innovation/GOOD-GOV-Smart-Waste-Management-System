@@ -38,6 +38,7 @@ function exportDailyExcel() {
         rows.push({
             'ลำดับ': idx + 1,
             'เลขที่ใบเสร็จ': p.receipt_no || '-',
+            'เลขที่ใบเสร็จ E-Laas': p.elaas_receipt_no || '-',
             'ชื่อลูกค้า': p.customer_name || '-',
             'บ้านเลขที่': houseNo,
             'หมู่ที่': moo,
@@ -45,11 +46,26 @@ function exportDailyExcel() {
             'รับปกติ': cats.regular,
             'รับล่วงหน้า': cats.advance,
             'วิธีชำระ': formatPaymentMethodExcel(p.method),
-            'รวม': rowTotal
+            'รวม': rowTotal,
+            'เจ้าหน้าที่รับชำระ': p.staff || '-'
         });
     });
 
     var ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+        { wch: 7 },
+        { wch: 16 },
+        { wch: 18 },
+        { wch: 24 },
+        { wch: 12 },
+        { wch: 8 },
+        { wch: 14 },
+        { wch: 12 },
+        { wch: 12 },
+        { wch: 14 },
+        { wch: 12 },
+        { wch: 22 }
+    ];
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "รายงานรายวัน");
     XLSX.writeFile(wb, "รายงานรายวัน_" + filterDate + ".xlsx");
@@ -126,6 +142,7 @@ function exportAllExcel() {
             'ลำดับ': idx + 1,
             'วันที่': p.date,
             'เลขที่ใบเสร็จ': p.receipt_no || '-',
+            'เลขที่ใบเสร็จ E-Laas': p.elaas_receipt_no || '-',
             'ชื่อลูกค้า': p.customer_name || '-',
             'บ้านเลขที่': houseNo,
             'หมู่ที่': moo,
@@ -133,11 +150,27 @@ function exportAllExcel() {
             'รับปกติ': cats.regular,
             'รับล่วงหน้า': cats.advance,
             'วิธีชำระ': formatPaymentMethodExcel(p.method),
-            'รวม': rowTotal
+            'รวม': rowTotal,
+            'เจ้าหน้าที่รับชำระ': p.staff || '-'
         });
     });
 
     var ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+        { wch: 7 },
+        { wch: 12 },
+        { wch: 16 },
+        { wch: 18 },
+        { wch: 24 },
+        { wch: 12 },
+        { wch: 8 },
+        { wch: 14 },
+        { wch: 12 },
+        { wch: 12 },
+        { wch: 14 },
+        { wch: 12 },
+        { wch: 22 }
+    ];
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "รายงานรายรับทั้งหมด");
     XLSX.writeFile(wb, "รายงานรายรับทั้งหมด.xlsx");

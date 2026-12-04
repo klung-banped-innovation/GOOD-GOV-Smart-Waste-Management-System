@@ -34,31 +34,34 @@ function getPrintStyles() {
     return '<style>' +
         '@import url("https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap");' +
         '* { margin: 0; padding: 0; box-sizing: border-box; }' +
-        'body { font-family: "Sarabun", "Prompt", sans-serif; color: #1a1a1a; padding: 30px 40px; font-size: 14px; }' +
-        '@media print { body { padding: 15px 20px; } @page { size: A4 landscape; margin: 10mm; } }' +
-        '.report-header { text-align: center; margin-bottom: 20px; padding-bottom: 12px; border-bottom: 3px solid #1a56db; }' +
-        '.report-header h1 { font-size: 20px; font-weight: 700; color: #1a56db; margin-bottom: 4px; }' +
-        '.report-header p { font-size: 13px; color: #555; margin: 2px 0; }' +
-        '.report-header .total-highlight { font-size: 14px; font-weight: 700; color: #059669; }' +
-        'table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 13px; }' +
-        'thead th { background: #1a56db; color: #fff; padding: 10px 8px; text-align: center; font-weight: 600; font-size: 12px; border: 1px solid #1a56db; }' +
-        'tbody td { padding: 8px; border: 1px solid #d1d5db; vertical-align: middle; }' +
+        'body { font-family: "Sarabun", "Prompt", sans-serif; color: #1a1a1a; padding: 20px 24px; font-size: 12px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }' +
+        '@media print { body { padding: 0; font-size: 11px; } @page { size: A4 landscape; margin: 8mm; } }' +
+        '.report-header { text-align: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 2px solid #1a56db; }' +
+        '.report-header h1 { font-size: 18px; font-weight: 700; color: #1a56db; margin-bottom: 2px; }' +
+        '.report-header p { font-size: 12px; color: #555; margin: 2px 0; }' +
+        '.report-header .total-highlight { font-size: 13px; font-weight: 700; color: #059669; }' +
+        'table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 11.5px; table-layout: auto; }' +
+        'thead { display: table-header-group; }' +
+        'tr { page-break-inside: avoid; }' +
+        'thead th { background: #1a56db; color: #fff; padding: 6px 4px; text-align: center; font-weight: 600; font-size: 11px; border: 1px solid #1a56db; line-height: 1.25; white-space: nowrap; }' +
+        'tbody td { padding: 5px 5px; border: 1px solid #d1d5db; vertical-align: middle; line-height: 1.25; }' +
         'tbody tr:nth-child(even) { background: #f8fafc; }' +
         'tbody tr:hover { background: #eff6ff; }' +
         '.text-center { text-align: center; }' +
         '.text-right { text-align: right; }' +
         '.text-left { text-align: left; }' +
+        '.nowrap { white-space: nowrap; }' +
         '.fw-bold { font-weight: 700; }' +
-        '.summary-row { background: #eef2ff !important; font-weight: 700; font-size: 14px; }' +
-        '.summary-row td { border-top: 2px solid #1a56db; }' +
-        '.report-footer { text-align: center; margin-top: 20px; padding-top: 12px; border-top: 1px dashed #ccc; font-size: 11px; color: #999; }' +
-        '.print-actions { text-align: center; margin: 20px 0; }' +
-        '.print-actions button { padding: 10px 28px; margin: 0 8px; border: none; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: "Sarabun", sans-serif; }' +
+        '.summary-row { background: #eef2ff !important; font-weight: 700; font-size: 12px; }' +
+        '.summary-row td { border-top: 2px solid #1a56db; padding: 6px 5px; }' +
+        '.report-footer { text-align: center; margin-top: 14px; padding-top: 8px; border-top: 1px dashed #ccc; font-size: 10.5px; color: #999; }' +
+        '.print-actions { text-align: center; margin: 14px 0; }' +
+        '.print-actions button { padding: 8px 24px; margin: 0 6px; border: none; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: "Sarabun", sans-serif; }' +
         '.btn-print { background: #1a56db; color: #fff; }' +
         '.btn-print:hover { background: #1544a8; }' +
         '.btn-close-win { background: #dc2626; color: #fff; }' +
         '.btn-close-win:hover { background: #b91c1c; }' +
-        '@media print { .print-actions { display: none; } }' +
+        '@media print { .print-actions { display: none; } table { font-size: 10.5px; } thead th { font-size: 10.5px; padding: 5px 3px; } tbody td { padding: 4px 4px; } }' +
         '</style>';
 }
 
@@ -142,7 +145,7 @@ function exportDailyPDF(customDate) {
     var sumDebt = 0, sumRegular = 0, sumAdvance = 0, sumTotal = 0;
 
     if (todayPayments.length === 0) {
-        rowsHtml = '<tr><td colspan="10" class="text-center" style="padding:30px;color:#999;">ไม่มีรายการชำระสำหรับวันที่เลือก</td></tr>';
+        rowsHtml = '<tr><td colspan="12" class="text-center" style="padding:30px;color:#999;">ไม่มีรายการชำระสำหรับวันที่เลือก</td></tr>';
     } else {
         todayPayments.forEach(function(p, idx) {
             var cust = customers.find(function(c){ return c.id === p.customer_id; });
@@ -163,27 +166,30 @@ function exportDailyPDF(customDate) {
             sumTotal += rowTotal;
 
             rowsHtml += '<tr>' +
-                '<td class="text-center">' + (idx + 1) + '</td>' +
-                '<td>' + (p.receipt_no || '-') + '</td>' +
+                '<td class="text-center nowrap">' + (idx + 1) + '</td>' +
+                '<td class="nowrap">' + (p.receipt_no || '-') + '</td>' +
+                '<td class="nowrap">' + (p.elaas_receipt_no || '-') + '</td>' +
                 '<td>' + (p.customer_name || '-') + '</td>' +
-                '<td class="text-center">' + houseNo + '</td>' +
-                '<td class="text-center">' + moo + '</td>' +
-                '<td class="text-right">' + fmtMoneyPDF(debtAmt) + '</td>' +
-                '<td class="text-right">' + fmtMoneyPDF(regularAmt) + '</td>' +
-                '<td class="text-right">' + fmtMoneyPDF(advanceAmt) + '</td>' +
-                '<td class="text-center">' + formatPaymentMethodPDF(p.method) + '</td>' +
-                '<td class="text-right fw-bold">' + fmtMoneyPDF(rowTotal) + '</td>' +
+                '<td class="text-center nowrap">' + houseNo + '</td>' +
+                '<td class="text-center nowrap">' + moo + '</td>' +
+                '<td class="text-right nowrap">' + fmtMoneyPDF(debtAmt) + '</td>' +
+                '<td class="text-right nowrap">' + fmtMoneyPDF(regularAmt) + '</td>' +
+                '<td class="text-right nowrap">' + fmtMoneyPDF(advanceAmt) + '</td>' +
+                '<td class="text-center nowrap">' + formatPaymentMethodPDF(p.method) + '</td>' +
+                '<td class="text-right fw-bold nowrap">' + fmtMoneyPDF(rowTotal) + '</td>' +
+                '<td>' + (p.staff || '-') + '</td>' +
                 '</tr>';
         });
 
         // Summary row
         rowsHtml += '<tr class="summary-row">' +
-            '<td colspan="5" class="text-center fw-bold">รวม</td>' +
-            '<td class="text-right">' + fmtMoneyPDF(sumDebt) + '</td>' +
-            '<td class="text-right">' + fmtMoneyPDF(sumRegular) + '</td>' +
-            '<td class="text-right">' + fmtMoneyPDF(sumAdvance) + '</td>' +
+            '<td colspan="6" class="text-center fw-bold">รวม</td>' +
+            '<td class="text-right nowrap">' + fmtMoneyPDF(sumDebt) + '</td>' +
+            '<td class="text-right nowrap">' + fmtMoneyPDF(sumRegular) + '</td>' +
+            '<td class="text-right nowrap">' + fmtMoneyPDF(sumAdvance) + '</td>' +
             '<td></td>' +
-            '<td class="text-right fw-bold">' + fmtMoneyPDF(sumTotal) + '</td>' +
+            '<td class="text-right fw-bold nowrap">' + fmtMoneyPDF(sumTotal) + '</td>' +
+            '<td></td>' +
             '</tr>';
     }
 
@@ -200,15 +206,25 @@ function exportDailyPDF(customDate) {
         '</div>' +
         '<table>' +
         '<thead><tr>' +
-        '<th>ลำดับ</th><th>เลขที่ใบเสร็จ</th><th>ชื่อลูกค้า</th><th>บ้านเลขที่</th><th>หมู่ที่</th>' +
-        '<th>รับชำระลูก<br>หนี้</th><th>รับปกติ</th><th>รับล่วงหน้า</th><th>วิธีชำระ</th><th>รวม</th>' +
+        '<th style="width:3.5%;">ลำดับ</th>' +
+        '<th style="width:9.5%;">เลขที่ใบเสร็จ</th>' +
+        '<th style="width:9.5%;">เลขที่ใบเสร็จ<br>E-Laas</th>' +
+        '<th style="width:17%;">ชื่อลูกค้า</th>' +
+        '<th style="width:7.5%;">บ้านเลขที่</th>' +
+        '<th style="width:4%;">หมู่ที่</th>' +
+        '<th style="width:6.5%;">รับชำระ<br>ลูกหนี้</th>' +
+        '<th style="width:6.5%;">รับปกติ</th>' +
+        '<th style="width:6.5%;">รับล่วงหน้า</th>' +
+        '<th style="width:7.5%;">วิธีชำระ</th>' +
+        '<th style="width:6.5%;">รวม</th>' +
+        '<th style="width:15.5%;">เจ้าหน้าที่รับชำระ</th>' +
         '</tr></thead>' +
         '<tbody>' + rowsHtml + '</tbody>' +
         `</table>` +
         `<div class="report-footer">เอกสารนี้สร้างโดยระบบ GOOD GOV &mdash; ${orgName}</div>` +
         `</body></html>`;
 
-    var w = window.open('', '_blank', 'width=1000,height=700');
+    var w = window.open('', '_blank', 'width=1100,height=750');
     w.document.write(html);
     w.document.close();
     // Auto-trigger print dialog after fonts load
@@ -315,7 +331,7 @@ function exportAllPDF() {
     var sumDebt = 0, sumRegular = 0, sumAdvance = 0, sumTotal = 0;
 
     if (allPayments.length === 0) {
-        rowsHtml = '<tr><td colspan="11" class="text-center" style="padding:30px;color:#999;">ไม่มีรายการชำระในระบบ</td></tr>';
+        rowsHtml = '<tr><td colspan="13" class="text-center" style="padding:30px;color:#999;">ไม่มีรายการชำระในระบบ</td></tr>';
     } else {
         allPayments.forEach(function(p, idx) {
             var cust = customers.find(function(c){ return c.id === p.customer_id; });
@@ -336,28 +352,31 @@ function exportAllPDF() {
             sumTotal += rowTotal;
 
             rowsHtml += '<tr>' +
-                '<td class="text-center">' + (idx + 1) + '</td>' +
-                '<td>' + p.date + '</td>' +
-                '<td>' + (p.receipt_no || '-') + '</td>' +
+                '<td class="text-center nowrap">' + (idx + 1) + '</td>' +
+                '<td class="text-center nowrap">' + (p.date || '-') + '</td>' +
+                '<td class="nowrap">' + (p.receipt_no || '-') + '</td>' +
+                '<td class="nowrap">' + (p.elaas_receipt_no || '-') + '</td>' +
                 '<td>' + (p.customer_name || '-') + '</td>' +
-                '<td class="text-center">' + houseNo + '</td>' +
-                '<td class="text-center">' + moo + '</td>' +
-                '<td class="text-right">' + fmtMoneyPDF(debtAmt) + '</td>' +
-                '<td class="text-right">' + fmtMoneyPDF(regularAmt) + '</td>' +
-                '<td class="text-right">' + fmtMoneyPDF(advanceAmt) + '</td>' +
-                '<td class="text-center">' + formatPaymentMethodPDF(p.method) + '</td>' +
-                '<td class="text-right fw-bold">' + fmtMoneyPDF(rowTotal) + '</td>' +
+                '<td class="text-center nowrap">' + houseNo + '</td>' +
+                '<td class="text-center nowrap">' + moo + '</td>' +
+                '<td class="text-right nowrap">' + fmtMoneyPDF(debtAmt) + '</td>' +
+                '<td class="text-right nowrap">' + fmtMoneyPDF(regularAmt) + '</td>' +
+                '<td class="text-right nowrap">' + fmtMoneyPDF(advanceAmt) + '</td>' +
+                '<td class="text-center nowrap">' + formatPaymentMethodPDF(p.method) + '</td>' +
+                '<td class="text-right fw-bold nowrap">' + fmtMoneyPDF(rowTotal) + '</td>' +
+                '<td>' + (p.staff || '-') + '</td>' +
                 '</tr>';
         });
 
         // Summary row
         rowsHtml += '<tr class="summary-row">' +
-            '<td colspan="6" class="text-center fw-bold">รวม</td>' +
-            '<td class="text-right">' + fmtMoneyPDF(sumDebt) + '</td>' +
-            '<td class="text-right">' + fmtMoneyPDF(sumRegular) + '</td>' +
-            '<td class="text-right">' + fmtMoneyPDF(sumAdvance) + '</td>' +
+            '<td colspan="7" class="text-center fw-bold">รวม</td>' +
+            '<td class="text-right nowrap">' + fmtMoneyPDF(sumDebt) + '</td>' +
+            '<td class="text-right nowrap">' + fmtMoneyPDF(sumRegular) + '</td>' +
+            '<td class="text-right nowrap">' + fmtMoneyPDF(sumAdvance) + '</td>' +
             '<td></td>' +
-            '<td class="text-right fw-bold">' + fmtMoneyPDF(sumTotal) + '</td>' +
+            '<td class="text-right fw-bold nowrap">' + fmtMoneyPDF(sumTotal) + '</td>' +
+            '<td></td>' +
             '</tr>';
     }
 
@@ -373,15 +392,26 @@ function exportAllPDF() {
         '</div>' +
         '<table>' +
         '<thead><tr>' +
-        '<th>ลำดับ</th><th>วันที่</th><th>เลขที่ใบเสร็จ</th><th>ชื่อลูกค้า</th><th>บ้านเลขที่</th><th>หมู่ที่</th>' +
-        '<th>รับชำระลูก<br>หนี้</th><th>รับปกติ</th><th>รับล่วงหน้า</th><th>วิธีชำระ</th><th>รวม</th>' +
+        '<th style="width:3.5%;">ลำดับ</th>' +
+        '<th style="width:7%;">วันที่</th>' +
+        '<th style="width:9%;">เลขที่ใบเสร็จ</th>' +
+        '<th style="width:9%;">เลขที่ใบเสร็จ<br>E-Laas</th>' +
+        '<th style="width:15.5%;">ชื่อลูกค้า</th>' +
+        '<th style="width:7%;">บ้านเลขที่</th>' +
+        '<th style="width:3.5%;">หมู่ที่</th>' +
+        '<th style="width:6%;">รับชำระ<br>ลูกหนี้</th>' +
+        '<th style="width:6%;">รับปกติ</th>' +
+        '<th style="width:6%;">รับล่วงหน้า</th>' +
+        '<th style="width:7.5%;">วิธีชำระ</th>' +
+        '<th style="width:6%;">รวม</th>' +
+        '<th style="width:14%;">เจ้าหน้าที่รับชำระ</th>' +
         '</tr></thead>' +
         '<tbody>' + rowsHtml + '</tbody>' +
         `</table>` +
         `<div class="report-footer">เอกสารนี้สร้างโดยระบบ GOOD GOV &mdash; ${orgName}</div>` +
         `</body></html>`;
 
-    var w = window.open('', '_blank', 'width=1000,height=700');
+    var w = window.open('', '_blank', 'width=1100,height=750');
     w.document.write(html);
     w.document.close();
     w.onload = function() {

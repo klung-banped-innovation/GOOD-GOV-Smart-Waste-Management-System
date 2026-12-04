@@ -184,7 +184,8 @@ const STORAGE_KEYS = {
     customYears: 'waste_custom_years',
     exemptions: 'waste_exemptions',
     settings: 'waste_settings',
-    feeHistory: 'waste_fee_history'
+    feeHistory: 'waste_fee_history',
+    houseLocations: 'waste_house_locations'
 };
 
 let stateSettings = null;
@@ -201,28 +202,32 @@ async function fetchWasteSettings() {
 }
 
 function initWasteData() {
+    const hasSupabase = typeof supabaseClient !== 'undefined' && !!supabaseClient;
     if (!localStorage.getItem(STORAGE_KEYS.feeTypes)) {
-        if (typeof supabaseClient === 'undefined' || !supabaseClient) {
-            localStorage.setItem(STORAGE_KEYS.feeTypes, JSON.stringify(WASTE_DEFAULT_FEE_TYPES));
-        } else {
-            localStorage.setItem(STORAGE_KEYS.feeTypes, JSON.stringify([]));
-        }
+        localStorage.setItem(STORAGE_KEYS.feeTypes, JSON.stringify(hasSupabase ? [] : WASTE_DEFAULT_FEE_TYPES));
     }
     if (!localStorage.getItem(STORAGE_KEYS.customers)) {
-        if (typeof supabaseClient === 'undefined' || !supabaseClient) {
-            localStorage.setItem(STORAGE_KEYS.customers, JSON.stringify(WASTE_DEFAULT_CUSTOMERS));
-        } else {
-            localStorage.setItem(STORAGE_KEYS.customers, JSON.stringify([]));
-        }
+        localStorage.setItem(STORAGE_KEYS.customers, JSON.stringify(hasSupabase ? [] : WASTE_DEFAULT_CUSTOMERS));
     }
-    if (!localStorage.getItem(STORAGE_KEYS.payments)) localStorage.setItem(STORAGE_KEYS.payments, JSON.stringify(generateDefaultPayments()));
-    if (!localStorage.getItem(STORAGE_KEYS.monthlyStatus)) localStorage.setItem(STORAGE_KEYS.monthlyStatus, JSON.stringify(generateDefaultMonthlyStatus()));
-    if (!localStorage.getItem(STORAGE_KEYS.staff)) localStorage.setItem(STORAGE_KEYS.staff, JSON.stringify(WASTE_DEFAULT_STAFF));
-    if (!localStorage.getItem(STORAGE_KEYS.registerReqs)) localStorage.setItem(STORAGE_KEYS.registerReqs, JSON.stringify(WASTE_DEFAULT_REGISTER_REQUESTS));
-    if (!localStorage.getItem(STORAGE_KEYS.cancelReqs)) localStorage.setItem(STORAGE_KEYS.cancelReqs, JSON.stringify(WASTE_DEFAULT_CANCEL_REQUESTS));
+    if (!localStorage.getItem(STORAGE_KEYS.payments)) {
+        localStorage.setItem(STORAGE_KEYS.payments, JSON.stringify(hasSupabase ? [] : generateDefaultPayments()));
+    }
+    if (!localStorage.getItem(STORAGE_KEYS.monthlyStatus)) {
+        localStorage.setItem(STORAGE_KEYS.monthlyStatus, JSON.stringify(hasSupabase ? {} : generateDefaultMonthlyStatus()));
+    }
+    if (!localStorage.getItem(STORAGE_KEYS.staff)) {
+        localStorage.setItem(STORAGE_KEYS.staff, JSON.stringify(hasSupabase ? [] : WASTE_DEFAULT_STAFF));
+    }
+    if (!localStorage.getItem(STORAGE_KEYS.registerReqs)) {
+        localStorage.setItem(STORAGE_KEYS.registerReqs, JSON.stringify(hasSupabase ? [] : WASTE_DEFAULT_REGISTER_REQUESTS));
+    }
+    if (!localStorage.getItem(STORAGE_KEYS.cancelReqs)) {
+        localStorage.setItem(STORAGE_KEYS.cancelReqs, JSON.stringify(hasSupabase ? [] : WASTE_DEFAULT_CANCEL_REQUESTS));
+    }
     if (!localStorage.getItem(STORAGE_KEYS.receiptCounter)) localStorage.setItem(STORAGE_KEYS.receiptCounter, '20');
     if (!localStorage.getItem(STORAGE_KEYS.exemptions)) localStorage.setItem(STORAGE_KEYS.exemptions, JSON.stringify([]));
     if (!localStorage.getItem(STORAGE_KEYS.feeHistory)) localStorage.setItem(STORAGE_KEYS.feeHistory, JSON.stringify([]));
+    if (!localStorage.getItem(STORAGE_KEYS.houseLocations)) localStorage.setItem(STORAGE_KEYS.houseLocations, JSON.stringify([]));
 }
 
 function getWasteData(key) {
@@ -244,9 +249,14 @@ let stateCustomers = null;
 let stateCustomersMap = null;
 let statePayments = null;
 let stateMonthlyStatus = null;
+let stateMonthlyStatusDirty = true;
 let stateStaff = null;
 let stateRegisterReqs = null;
 let stateCancelReqs = null;
+
+function invalidateMonthlyStatusCache() {
+    stateMonthlyStatusDirty = true;
+}
 
 function rebuildCustomersMap(list) {
     stateCustomersMap = new Map();
@@ -345,6 +355,7 @@ async function fetchWasteCustomers() {
         if (!error && data) {
             stateCustomers = data;
             rebuildCustomersMap(stateCustomers);
+            invalidateMonthlyStatusCache();
             return data;
         } else {
             console.warn('Supabase fetch customers error, falling back to local storage', error);
@@ -352,6 +363,7 @@ async function fetchWasteCustomers() {
     }
     stateCustomers = getWasteData('customers');
     rebuildCustomersMap(stateCustomers);
+    invalidateMonthlyStatusCache();
     return stateCustomers;
 }
 
@@ -511,7 +523,7 @@ function getFeeForMonth(customerId, monthKey, fiscalYear) {
     return effectiveFee;
 }
 
-async function saveWasteCustomerDB(data) {
+async function saveWasteCustomerDB(data, options = {}) {
     // Extract fee_change_date to prevent Supabase errors
     const feeChangeDate = data.fee_change_date;
     delete data.fee_change_date;
@@ -524,13 +536,27 @@ async function saveWasteCustomerDB(data) {
 
     if (typeof supabaseClient !== 'undefined' && supabaseClient) {
         const { data: exist } = await supabaseClient.from('waste_customers').select('id').eq('id', data.id);
+        let dbErr = null;
         if (exist && exist.length > 0) {
             const { error } = await supabaseClient.from('waste_customers').update(data).eq('id', data.id);
-            if (error) console.error('Error updating customer in Supabase:', error);
+            dbErr = error;
+            if (dbErr && dbErr.message && dbErr.message.includes('subdistrict')) {
+                const payloadNoSub = Object.assign({}, data);
+                delete payloadNoSub.subdistrict;
+                const retry = await supabaseClient.from('waste_customers').update(payloadNoSub).eq('id', data.id);
+                dbErr = retry.error;
+            }
         } else {
             const { error } = await supabaseClient.from('waste_customers').insert([data]);
-            if (error) console.error('Error inserting customer to Supabase:', error);
+            dbErr = error;
+            if (dbErr && dbErr.message && dbErr.message.includes('subdistrict')) {
+                const payloadNoSub = Object.assign({}, data);
+                delete payloadNoSub.subdistrict;
+                const retry = await supabaseClient.from('waste_customers').insert([payloadNoSub]);
+                dbErr = retry.error;
+            }
         }
+        if (dbErr) console.error('Error saving customer in Supabase:', dbErr);
     }
     // Backup to local storage
     const customers = getWasteData('customers');
@@ -560,31 +586,69 @@ async function saveWasteCustomerDB(data) {
     }
 
     await fetchWasteCustomers(); // Update state
+
+    // ซิงค์ตำแหน่งพิกัดและสถานะเชื่อมโยงไปยังทะเบียนตำแหน่งบ้านเลขที่ (waste_house_locations) อัตโนมัติ
+    if (!options.skipLocationSync && typeof syncCustomerLocationToHouseRegistry === 'function') {
+        try {
+            await syncCustomerLocationToHouseRegistry(data, existing);
+        } catch (locErr) {
+            console.warn('syncCustomerLocationToHouseRegistry warning:', locErr);
+        }
+    }
 }
 
 async function deleteWasteCustomerDB(id) {
     const existing = getWasteCustomers().find(c => c.id === id);
+    const clearedPayload = {
+        house_no: '',
+        moo: '',
+        name: '',
+        id_card: null,
+        phone: null,
+        type: '',
+        fee: 0,
+        start_date: null,
+        status: 'deleted',
+        lat: null,
+        lng: null,
+        note: null
+    };
+
     if (typeof supabaseClient !== 'undefined' && supabaseClient) {
-        const { error } = await supabaseClient.from('waste_customers').delete().eq('id', id);
-        if (error) console.error('Error deleting customer in Supabase:', error);
+        const { error } = await supabaseClient
+            .from('waste_customers')
+            .update(clearedPayload)
+            .eq('id', id);
+        if (error) console.error('Error clearing customer data in Supabase:', error);
     }
-    const customers = getWasteData('customers').filter(c => c.id !== id);
+
+    const clearedRecord = Object.assign({ id: id, subdistrict: null }, clearedPayload);
+    const customers = getWasteData('customers').map(c => c.id === id ? clearedRecord : c);
     saveWasteData('customers', customers);
 
     if (typeof logWasteActivity === 'function') {
         logWasteActivity({
             category: 'edit',
             action_type: 'DELETE',
-            action_label: 'ลบข้อมูลลูกค้า',
+            action_label: 'ลบข้อมูลลูกค้า (คงรหัสลูกค้า)',
             module: 'ทะเบียนลูกค้า',
             module_key: 'waste-customers',
             target_id: id,
-            target_name: existing ? `${existing.name || '-'} (${existing.house_no} ม.${existing.moo})` : id,
-            detail: `ลบทะเบียนลูกค้ารหัส ${id}${existing ? ` ชื่อ "${existing.name}" บ้านเลขที่ ${existing.house_no} ม.${existing.moo}` : ''}`
+            target_name: existing ? `${existing.name || '-'} (${existing.house_no || '-'} ม.${existing.moo || '-'})` : id,
+            detail: `ลบข้อมูลลูกค้ารหัส ${id} ออกจากฐานข้อมูล (ยังคงรหัสลูกค้าไว้)${existing ? ` เดิมชื่อ "${existing.name}" บ้านเลขที่ ${existing.house_no} ม.${existing.moo}` : ''}`
         });
     }
 
     await fetchWasteCustomers();
+
+    // อัปเดตสถานะเชื่อมโยงในทะเบียนตำแหน่งบ้านเลขที่เมื่อลบข้อมูลลูกค้า
+    if (existing && typeof unlinkDeletedCustomerFromHouseRegistry === 'function') {
+        try {
+            await unlinkDeletedCustomerFromHouseRegistry(id, existing);
+        } catch (locErr) {
+            console.warn('unlinkDeletedCustomerFromHouseRegistry warning:', locErr);
+        }
+    }
 }
 
 async function deleteWasteFeeTypeDB(id) {
@@ -626,18 +690,28 @@ async function fetchWastePayments() {
         const { data, error } = await fetchAllFromSupabase('waste_payments', 'created_at', false);
         if (!error && data) {
             data.forEach(p => {
-                if (!p.note && p.status === 'completed' && p.reject_reason) {
+                if (p.status === 'completed' && p.reject_reason && String(p.reject_reason).startsWith('ELAAS::')) {
+                    const raw = String(p.reject_reason).substring(7);
+                    const noteSplit = raw.split('||NOTE::');
+                    const elaasPart = noteSplit[0] || '';
+                    const urlSplit = elaasPart.split('||URL::');
+                    if (!p.elaas_receipt_no && urlSplit[0]) p.elaas_receipt_no = urlSplit[0];
+                    if (!p.elaas_receipt_url && urlSplit[1]) p.elaas_receipt_url = urlSplit[1];
+                    if (!p.note && noteSplit[1]) p.note = noteSplit[1];
+                } else if (!p.note && p.status === 'completed' && p.reject_reason) {
                     p.note = p.reject_reason;
                 }
             });
             statePayments = data;
             saveWasteData('payments', data); // backup
+            invalidateMonthlyStatusCache();
             return data;
         } else {
             console.warn('Supabase fetch payments error, falling back to localStorage', error);
         }
     }
     statePayments = getWasteData('payments');
+    invalidateMonthlyStatusCache();
     return statePayments;
 }
 
@@ -647,6 +721,11 @@ function getWastePayments() {
 
 async function saveWastePaymentDB(payment) {
     if (typeof supabaseClient !== 'undefined' && supabaseClient) {
+        const hasElaasMeta = !!(payment.elaas_receipt_no || payment.elaas_receipt_url);
+        const packedRejectReason = (payment.status === 'completed' && hasElaasMeta)
+            ? `ELAAS::${payment.elaas_receipt_no || ''}${payment.elaas_receipt_url ? '||URL::' + payment.elaas_receipt_url : ''}${payment.note ? '||NOTE::' + payment.note : ''}`
+            : (payment.reject_reason || payment.note || null);
+
         // Ensure months_paid is an array for Postgres text[]
         const baseRecord = {
             id: payment.id,
@@ -663,15 +742,28 @@ async function saveWastePaymentDB(payment) {
             status: payment.status,
             staff: payment.staff || null,
             source: payment.source || 'walk-in',
-            reject_reason: payment.reject_reason || payment.note || null
+            reject_reason: packedRejectReason
         };
-        const extendedRecord = Object.assign({}, baseRecord, {
+        const recordWithNote = Object.assign({}, baseRecord, {
             note: payment.note || null
+        });
+        const fullRecord = Object.assign({}, recordWithNote, {
+            elaas_receipt_no: payment.elaas_receipt_no || null,
+            elaas_receipt_url: payment.elaas_receipt_url || null,
+            reject_reason: payment.reject_reason || payment.note || null
         });
 
         let { error } = await supabaseClient
             .from('waste_payments')
-            .upsert(extendedRecord, { onConflict: 'id' });
+            .upsert(fullRecord, { onConflict: 'id' });
+
+        // Fallback หากยังไม่ได้รัน SQL เพิ่มคอลัมน์ elaas_receipt_no หรือ elaas_receipt_url
+        if (error && error.message && (error.message.includes('elaas_receipt_no') || error.message.includes('elaas_receipt_url'))) {
+            const retryNoteRes = await supabaseClient
+                .from('waste_payments')
+                .upsert(recordWithNote, { onConflict: 'id' });
+            error = retryNoteRes.error;
+        }
 
         // Fallback หากยังไม่ได้รัน SQL เพิ่มคอลัมน์ note
         if (error && error.message && error.message.includes('note')) {
@@ -697,13 +789,14 @@ async function saveWastePaymentDB(payment) {
             if (idx >= 0) payments[idx] = payment; else payments.unshift(payment);
             saveWasteData('payments', payments);
             statePayments = payments;
+            invalidateMonthlyStatusCache();
         }
     } catch (err) {
         console.warn('Failed to backup payment to local storage (Storage may be full)', err);
     }
 }
 
-function saveWastePayments(d) { saveWasteData('payments', d); statePayments = d; }
+function saveWastePayments(d) { saveWasteData('payments', d); statePayments = d; invalidateMonthlyStatusCache(); }
 
 // ============================================
 // MONTHLY STATUS — Supabase CRUD
@@ -758,9 +851,12 @@ async function fetchMonthlyStatus() {
         }
     }
     
+    ms = reconcileMonthlyStatusFromExemptions(ms);
     ms = applyStartDateExemptions(ms);
+    ms = reconcileMonthlyStatusFromPayments(ms);
 
     stateMonthlyStatus = ms;
+    stateMonthlyStatusDirty = false;
     saveMonthlyStatus(ms); // backup
     return ms;
 }
@@ -876,22 +972,85 @@ function reconcileMonthlyStatusFromPayments(ms) {
     return ms;
 }
 
+function reconcileMonthlyStatusFromExemptions(ms) {
+    const exemptions = typeof getWasteExemptions === 'function' ? getWasteExemptions() : [];
+    if (!exemptions || !Array.isArray(exemptions)) return ms;
+
+    exemptions.forEach(ex => {
+        if (!ex || !ex.customer_id) return;
+        const cid = ex.customer_id;
+        const baseFy = ex.fiscal_year ? String(ex.fiscal_year) : '';
+        if (!ms[cid]) ms[cid] = {};
+
+        // 1. Apply month_keys with fiscal_year
+        if (baseFy && Array.isArray(ex.month_keys)) {
+            if (!ms[cid][baseFy]) ms[cid][baseFy] = {};
+            ex.month_keys.forEach(k => {
+                if (k && ms[cid][baseFy][k] !== 'paid') {
+                    ms[cid][baseFy][k] = 'exempted';
+                }
+            });
+        }
+
+        // 2. Also parse months_exempted labels (e.g. "ต.ค. 69") in case multi-year labels were stored
+        if (Array.isArray(ex.months_exempted)) {
+            ex.months_exempted.forEach(m => {
+                if (!m) return;
+                const str = String(m).trim();
+                const parts = str.split(' ');
+                let yrStr = parts.length > 1 ? parts[parts.length - 1] : '';
+                if (yrStr.length === 2 && !isNaN(yrStr)) yrStr = '25' + yrStr;
+                const monthName = parts.length > 1 ? parts.slice(0, -1).join(' ') : str;
+                const mIdx = WASTE_MONTHS.indexOf(monthName);
+                if (mIdx >= 0) {
+                    const mk = WASTE_MONTH_KEYS[mIdx];
+                    let derivedFy = yrStr;
+                    if (derivedFy && !isNaN(derivedFy)) {
+                        if (monthName.indexOf('ต.ค.') > -1 || monthName.indexOf('พ.ย.') > -1 || monthName.indexOf('ธ.ค.') > -1) {
+                            derivedFy = String(parseInt(derivedFy, 10) + 1);
+                        }
+                    } else {
+                        derivedFy = baseFy;
+                    }
+                    if (derivedFy) {
+                        if (!ms[cid][derivedFy]) ms[cid][derivedFy] = {};
+                        if (ms[cid][derivedFy][mk] !== 'paid') {
+                            ms[cid][derivedFy][mk] = 'exempted';
+                        }
+                    }
+                }
+            });
+        }
+    });
+    return ms;
+}
+
 function getMonthlyStatus() { 
+    if (stateMonthlyStatus && !stateMonthlyStatusDirty) {
+        return stateMonthlyStatus;
+    }
     let ms;
     if (stateMonthlyStatus) ms = stateMonthlyStatus;
     else if (typeof supabaseClient !== 'undefined' && supabaseClient) ms = {};
     else ms = getMonthlyStatusLocal();
     
-    return reconcileMonthlyStatusFromPayments(ms);
+    ms = reconcileMonthlyStatusFromExemptions(ms);
+    ms = applyStartDateExemptions(ms);
+    ms = reconcileMonthlyStatusFromPayments(ms);
+    stateMonthlyStatus = ms;
+    stateMonthlyStatusDirty = false;
+    return ms;
 }
 
 async function saveMonthlyStatusDB(customerId, fiscalYear, monthKey, status, paymentId) {
-    if (typeof supabaseClient !== 'undefined' && supabaseClient) {
+    // Note: waste_monthly_status table in Supabase has CHECK (status IN ('paid', 'unpaid', 'pending')).
+    // Exemptions are stored in waste_exemptions table, so only upsert 'paid', 'unpaid', 'pending' to waste_monthly_status.
+    if (typeof supabaseClient !== 'undefined' && supabaseClient && ['paid', 'unpaid', 'pending'].includes(status)) {
         const { error } = await supabaseClient
             .from('waste_monthly_status')
             .upsert({
                 customer_id: customerId,
-                fiscal_year: fiscalYear,
+                fiscal_year: String(fiscalYear),
                 month_key: monthKey,
                 status: status,
                 payment_id: paymentId || null,
@@ -899,14 +1058,13 @@ async function saveMonthlyStatusDB(customerId, fiscalYear, monthKey, status, pay
             }, { onConflict: 'customer_id,fiscal_year,month_key' });
         if (error) console.error('Error saving monthly status to Supabase:', error);
     }
-    // Also update local cache safely
+    // Also update in-memory state and local cache safely
     try {
-        const ms = getMonthlyStatus();
-        if (!ms[customerId]) ms[customerId] = {};
-        if (!ms[customerId][fiscalYear]) ms[customerId][fiscalYear] = {};
-        ms[customerId][fiscalYear][monthKey] = status;
-        stateMonthlyStatus = ms;
-        saveMonthlyStatus(ms);
+        if (!stateMonthlyStatus) stateMonthlyStatus = {};
+        if (!stateMonthlyStatus[customerId]) stateMonthlyStatus[customerId] = {};
+        if (!stateMonthlyStatus[customerId][fiscalYear]) stateMonthlyStatus[customerId][fiscalYear] = {};
+        stateMonthlyStatus[customerId][fiscalYear][monthKey] = status;
+        saveMonthlyStatus(stateMonthlyStatus);
     } catch (err) {
         console.warn('Failed to backup monthly status to local storage', err);
     }
@@ -933,6 +1091,7 @@ const WASTE_SYSTEM_MENUS = [
     { key: 'waste-invoices',         label: 'ใบแจ้งหนี้ค่าขยะ',         icon: 'fa-solid fa-file-invoice',        desc: 'สร้างและพิมพ์ใบแจ้งหนี้ค่าธรรมเนียมขยะ / QR / Barcode' },
     { key: 'waste-debtors',          label: 'ลูกหนี้ค้างชำระ',          icon: 'fa-solid fa-user-clock',          desc: 'ติดตามลูกหนี้ค้างชำระ แจ้งเตือน LINE และพิมพ์หนังสือทวงหนี้' },
     { key: 'waste-map',              label: 'แผนที่ลูกค้า',             icon: 'fa-solid fa-map-location-dot',    desc: 'แผนที่พิกัดหลังคาเรือนและสถานะการชำระเงิน (GIS)' },
+    { key: 'waste-house-locations',  label: 'ทะเบียนตำแหน่งบ้านเลขที่',  icon: 'fa-solid fa-location-crosshairs', desc: 'นำเข้าพิกัดบ้านเลขที่จากแผนที่ภาษี และเชื่อมโยงสองทางกับทะเบียนลูกค้า' },
     { key: 'waste-staff',            label: 'เจ้าหน้าที่ / กำหนดสิทธิ์', icon: 'fa-solid fa-users-gear',          desc: 'จัดการบัญชีเจ้าหน้าที่ รหัสผ่าน และกำหนดสิทธิ์การเข้าถึงเมนู' },
     { key: 'waste-register-request', label: 'คำขอขึ้นทะเบียน',         icon: 'fa-solid fa-user-plus',           desc: 'ตรวจสอบและอนุมัติคำขอขึ้นทะเบียนผู้ชำระรายใหม่' },
     { key: 'waste-cancel-request',   label: 'คำขอยกเลิกบริการ',        icon: 'fa-solid fa-user-minus',          desc: 'ตรวจสอบและอนุมัติคำขอยกเลิกบริการ/ย้ายออก' },
@@ -1222,44 +1381,139 @@ async function deleteWasteStaffDB(id) {
     return true;
 }
 
+function unpackRegisterRequest(row) {
+    if (!row) return row;
+    const copy = Object.assign({}, row);
+    const rawNote = String(copy.note || '');
+    let cleanNote = rawNote;
+    let meta = {};
+
+    const metaMarker = '||META::';
+    const metaIdx = rawNote.indexOf(metaMarker);
+    if (metaIdx >= 0) {
+        cleanNote = rawNote.substring(0, metaIdx).trim();
+        const jsonPart = rawNote.substring(metaIdx + metaMarker.length).trim();
+        try {
+            meta = JSON.parse(jsonPart) || {};
+        } catch (e) {
+            meta = {};
+        }
+    }
+
+    copy.display_note = cleanNote;
+    if (meta.fee !== undefined && meta.fee !== null && meta.fee !== '') {
+        copy.fee = Number(meta.fee);
+    }
+    copy.health_checked_by = copy.health_checked_by || meta.health_checked_by || '';
+    copy.health_checked_at = copy.health_checked_at || meta.health_checked_at || '';
+    copy.health_note = copy.health_note || meta.health_note || '';
+    copy.finance_approved_by = copy.finance_approved_by || meta.finance_approved_by || '';
+    copy.finance_approved_at = copy.finance_approved_at || meta.finance_approved_at || '';
+    copy.finance_note = copy.finance_note || meta.finance_note || '';
+    copy.returned_by = copy.returned_by || meta.returned_by || '';
+    copy.returned_at = copy.returned_at || meta.returned_at || '';
+    copy.return_reason = copy.return_reason || meta.return_reason || '';
+    copy.rejected_by = copy.rejected_by || meta.rejected_by || '';
+    copy.rejected_at = copy.rejected_at || meta.rejected_at || '';
+    copy.customer_id_created = copy.customer_id_created || meta.customer_id_created || '';
+    return copy;
+}
+
+function packRegisterRequestForDB(data) {
+    const cleanNote = data.display_note !== undefined
+        ? String(data.display_note || '').trim()
+        : String(data.note || '').split('||META::')[0].trim();
+
+    const meta = {};
+    if (data.fee !== undefined && data.fee !== null && data.fee !== '') meta.fee = Number(data.fee);
+    if (data.health_checked_by) meta.health_checked_by = data.health_checked_by;
+    if (data.health_checked_at) meta.health_checked_at = data.health_checked_at;
+    if (data.health_note) meta.health_note = data.health_note;
+    if (data.finance_approved_by) meta.finance_approved_by = data.finance_approved_by;
+    if (data.finance_approved_at) meta.finance_approved_at = data.finance_approved_at;
+    if (data.finance_note) meta.finance_note = data.finance_note;
+    if (data.returned_by) meta.returned_by = data.returned_by;
+    if (data.returned_at) meta.returned_at = data.returned_at;
+    if (data.return_reason) meta.return_reason = data.return_reason;
+    if (data.rejected_by) meta.rejected_by = data.rejected_by;
+    if (data.rejected_at) meta.rejected_at = data.rejected_at;
+    if (data.customer_id_created) meta.customer_id_created = data.customer_id_created;
+
+    const hasMeta = Object.keys(meta).length > 0;
+    const packedNote = hasMeta
+        ? `${cleanNote ? cleanNote + ' ' : ''}||META::${JSON.stringify(meta)}`
+        : (cleanNote || null);
+
+    // Send only valid columns that exist in waste_register_requests schema
+    const dbPayload = {
+        id: data.id,
+        name: data.name || '',
+        house_no: data.house_no || '',
+        moo: data.moo || null,
+        type: data.type || null,
+        phone: data.phone || null,
+        lat: data.lat !== undefined && data.lat !== '' ? data.lat : null,
+        lng: data.lng !== undefined && data.lng !== '' ? data.lng : null,
+        image_url: data.image_url || null,
+        status: data.status || 'pending',
+        note: packedNote,
+        line_user_id: data.line_user_id || null
+    };
+    if (data.created_at) dbPayload.created_at = data.created_at;
+    return dbPayload;
+}
+
 async function fetchRegisterRequestsDB() {
     if (typeof supabaseClient !== 'undefined' && supabaseClient) {
         const { data, error } = await supabaseClient.from('waste_register_requests').select('*').order('created_at', {ascending: false});
         if (!error && data) {
-            stateRegisterReqs = data;
-            return data;
+            stateRegisterReqs = data.map(unpackRegisterRequest);
+            return stateRegisterReqs;
         } else {
             console.warn('Supabase fetch register reqs error', error);
         }
     }
-    stateRegisterReqs = getWasteData('registerReqs');
+    stateRegisterReqs = (getWasteData('registerReqs') || []).map(unpackRegisterRequest);
     return stateRegisterReqs;
 }
 
-function getRegisterRequests() { return stateRegisterReqs !== null ? stateRegisterReqs : getWasteData('registerReqs'); }
+function getRegisterRequests() {
+    const list = stateRegisterReqs !== null ? stateRegisterReqs : getWasteData('registerReqs');
+    return (list || []).map(unpackRegisterRequest);
+}
 
 async function saveRegisterRequestDB(data) {
+    const dbPayload = packRegisterRequestForDB(data);
     if (typeof supabaseClient !== 'undefined' && supabaseClient) {
-        const { error } = await supabaseClient.from('waste_register_requests').upsert(data);
-        if (error) console.error('Error saving register req to Supabase:', error);
+        const { error } = await supabaseClient.from('waste_register_requests').upsert(dbPayload, { onConflict: 'id' });
+        if (error) {
+            console.error('Error saving register req to Supabase:', error);
+            throw error;
+        }
     }
+    const unpacked = unpackRegisterRequest(dbPayload);
     const reqs = getWasteData('registerReqs');
-    const idx = reqs.findIndex(r => r.id === data.id);
-    if (idx >= 0) reqs[idx] = data; else reqs.push(data);
+    const idx = reqs.findIndex(r => String(r.id) === String(unpacked.id));
+    if (idx >= 0) reqs[idx] = unpacked; else reqs.unshift(unpacked);
     saveWasteData('registerReqs', reqs);
 
     if (typeof logWasteActivity === 'function') {
-        const stMap = { approved: 'อนุมัติคำขอขึ้นทะเบียน', rejected: 'ปฏิเสธคำขอขึ้นทะเบียน', pending: 'แก้ไขคำขอขึ้นทะเบียน' };
-        const actMap = { approved: 'APPROVE', rejected: 'REJECT', pending: 'UPDATE' };
+        const stMap = {
+            pending_finance: 'กองสาธารณสุขตรวจสอบและส่งต่อกองคลัง (ขั้นที่ 1)',
+            approved: 'กองคลังอนุมัติคำขอขึ้นทะเบียน (ขั้นที่ 2)',
+            rejected: 'ปฏิเสธคำขอขึ้นทะเบียน',
+            pending: 'ส่งกลับ/แก้ไขคำขอขึ้นทะเบียน'
+        };
+        const actMap = { pending_finance: 'UPDATE', approved: 'APPROVE', rejected: 'REJECT', pending: 'UPDATE' };
         logWasteActivity({
             category: 'request',
-            action_type: actMap[data.status] || 'UPDATE',
-            action_label: stMap[data.status] || 'บันทึกคำขอขึ้นทะเบียน',
+            action_type: actMap[unpacked.status] || 'UPDATE',
+            action_label: stMap[unpacked.status] || 'บันทึกคำขอขึ้นทะเบียน',
             module: 'คำขอขึ้นทะเบียน',
             module_key: 'waste-register-request',
-            target_id: String(data.id || '-'),
-            target_name: `${data.name || '-'} (บ้านเลขที่ ${data.house_no || '-'} ม.${data.moo || '-'})`,
-            detail: `${stMap[data.status] || 'บันทึกคำขอ'} ผู้ขอ: "${data.name || '-'}" บ้านเลขที่ ${data.house_no || '-'} ม.${data.moo || '-'} ประเภท: ${data.type || '-'}${data.fee ? ` อัตรา ฿${data.fee}/ด.` : ''}${data.note ? ` หมายเหตุ: ${data.note}` : ''}`
+            target_id: String(unpacked.id || '-'),
+            target_name: `${unpacked.name || '-'} (บ้านเลขที่ ${unpacked.house_no || '-'} ม.${unpacked.moo || '-'})`,
+            detail: `${stMap[unpacked.status] || 'บันทึกคำขอ'} ผู้ขอ: "${unpacked.name || '-'}" บ้านเลขที่ ${unpacked.house_no || '-'} ม.${unpacked.moo || '-'} ประเภท: ${unpacked.type || '-'}${unpacked.fee !== undefined ? ` อัตรา ฿${unpacked.fee}/ด.` : ''}${unpacked.display_note ? ` หมายเหตุ: ${unpacked.display_note}` : ''}`
         });
     }
 
@@ -1384,10 +1638,13 @@ async function deleteCancelRequestDB(id) {
 let stateExemptions = null;
 async function fetchWasteExemptions() {
     if (typeof supabaseClient !== 'undefined' && supabaseClient) {
-        const { data, error } = await supabaseClient.from('waste_exemptions').select('*').order('date', {ascending: false});
+        const { data, error } = await fetchAllFromSupabase('waste_exemptions', 'date', false);
         if (!error && data) {
             stateExemptions = data;
             saveWasteData('exemptions', data);
+            if (stateMonthlyStatus) {
+                stateMonthlyStatus = reconcileMonthlyStatusFromExemptions(stateMonthlyStatus);
+            }
             return data;
         } else {
             console.warn('Supabase fetch exemptions error', error);
@@ -1398,7 +1655,9 @@ async function fetchWasteExemptions() {
 }
 
 function getWasteExemptions() {
-    return stateExemptions !== null ? stateExemptions : getWasteData('exemptions');
+    if (stateExemptions !== null) return stateExemptions;
+    if (typeof supabaseClient !== 'undefined' && supabaseClient) return [];
+    return getWasteData('exemptions');
 }
 
 async function saveWasteExemptionDB(data) {
@@ -1406,11 +1665,13 @@ async function saveWasteExemptionDB(data) {
         const { error } = await supabaseClient.from('waste_exemptions').upsert(data);
         if (error) console.error('Error saving exemption to Supabase:', error);
     }
-    const exemptions = getWasteData('exemptions');
-    const idx = exemptions.findIndex(r => r.id === data.id);
-    if (idx >= 0) exemptions[idx] = data; else exemptions.unshift(data);
-    saveWasteData('exemptions', exemptions);
-    stateExemptions = exemptions;
+    const baseList = Array.isArray(stateExemptions) ? [...stateExemptions] : getWasteData('exemptions');
+    const idx = baseList.findIndex(r => r.id === data.id);
+    if (idx >= 0) baseList[idx] = data; else baseList.unshift(data);
+    stateExemptions = baseList;
+    saveWasteData('exemptions', baseList);
+    if (!stateMonthlyStatus) stateMonthlyStatus = {};
+    stateMonthlyStatus = reconcileMonthlyStatusFromExemptions(stateMonthlyStatus);
 
     if (typeof logWasteActivity === 'function') {
         const monthsTxt = Array.isArray(data.months_exempted) ? data.months_exempted.join(', ') : (data.months_exempted || '-');
@@ -1452,6 +1713,7 @@ async function cancelWasteExemptionDB(id) {
     const newExemptions = exemptions.filter(e => e.id !== id);
     saveWasteData('exemptions', newExemptions);
     stateExemptions = newExemptions;
+    invalidateMonthlyStatusCache();
     
     const ms = getMonthlyStatusLocal(); // use local to not re-fetch yet
     if (ms[ex.customer_id] && ms[ex.customer_id][ex.fiscal_year] && Array.isArray(ex.month_keys)) {
@@ -1460,6 +1722,13 @@ async function cancelWasteExemptionDB(id) {
                 ms[ex.customer_id][ex.fiscal_year][k] = 'unpaid';
             }
         });
+        if (stateMonthlyStatus && stateMonthlyStatus[ex.customer_id] && stateMonthlyStatus[ex.customer_id][ex.fiscal_year]) {
+            ex.month_keys.forEach(k => {
+                if (stateMonthlyStatus[ex.customer_id][ex.fiscal_year][k] === 'exempted') {
+                    stateMonthlyStatus[ex.customer_id][ex.fiscal_year][k] = 'unpaid';
+                }
+            });
+        }
         try {
             localStorage.setItem(STORAGE_KEYS.monthlyStatus, JSON.stringify(ms));
         } catch (e) {
@@ -1692,7 +1961,7 @@ function getWasteDashboardStats() {
         unpaidThisMonth: unpaidCount,
         revenueThisMonth: revenueThisMonth,
         revenueThisYear: revenueThisYear,
-        newRequests: regReqs.filter(r => r.status === 'pending').length,
+        newRequests: regReqs.filter(r => r.status === 'pending' || r.status === 'pending_finance').length,
         cancelRequests: canReqs.filter(r => r.status === 'pending').length,
         recentPayments: payments.slice(0, 10)
     };
@@ -1787,5 +2056,864 @@ async function logWasteActivity(params = {}) {
     }
 }
 
+// ============================================
+// DIRECT DATABASE FETCH & REALTIME SYNC
+// ============================================
+async function syncCustomerRealtimeData(customerId) {
+    if (!customerId || typeof supabaseClient === 'undefined' || !supabaseClient) return null;
+    try {
+        const [custRes, statusRes, exemptRes, payRes, histRes] = await Promise.all([
+            supabaseClient.from('waste_customers').select('*').eq('id', customerId).maybeSingle(),
+            supabaseClient.from('waste_monthly_status').select('*').eq('customer_id', customerId),
+            supabaseClient.from('waste_exemptions').select('*').eq('customer_id', customerId),
+            supabaseClient.from('waste_payments').select('*').eq('customer_id', customerId),
+            supabaseClient.from('waste_fee_history').select('*').eq('customer_id', customerId).order('change_date', { ascending: false })
+        ]);
+
+        // 1. Update Customer in stateCustomers
+        if (!custRes.error && custRes.data) {
+            if (!Array.isArray(stateCustomers)) stateCustomers = [];
+            const idx = stateCustomers.findIndex(c => c.id === customerId);
+            if (idx >= 0) stateCustomers[idx] = custRes.data;
+            else stateCustomers.push(custRes.data);
+            rebuildCustomersMap(stateCustomers);
+        }
+
+        // 2. Update Fee History for this customer
+        if (!histRes.error && Array.isArray(histRes.data)) {
+            if (!Array.isArray(stateFeeHistory)) stateFeeHistory = [];
+            stateFeeHistory = stateFeeHistory.filter(h => h.customer_id !== customerId).concat(histRes.data);
+            rebuildFeeHistoryMap(stateFeeHistory);
+        }
+
+        // 3. Update Exemptions for this customer
+        if (!exemptRes.error && Array.isArray(exemptRes.data)) {
+            if (!Array.isArray(stateExemptions)) stateExemptions = [];
+            stateExemptions = stateExemptions.filter(ex => ex.customer_id !== customerId).concat(exemptRes.data);
+            saveWasteData('exemptions', stateExemptions);
+        }
+
+        // 4. Update Payments for this customer
+        if (!payRes.error && Array.isArray(payRes.data)) {
+            payRes.data.forEach(p => {
+                if (p.status === 'completed' && p.reject_reason && String(p.reject_reason).startsWith('ELAAS::')) {
+                    const raw = String(p.reject_reason).substring(7);
+                    const noteSplit = raw.split('||NOTE::');
+                    const elaasPart = noteSplit[0] || '';
+                    const urlSplit = elaasPart.split('||URL::');
+                    if (!p.elaas_receipt_no && urlSplit[0]) p.elaas_receipt_no = urlSplit[0];
+                    if (!p.elaas_receipt_url && urlSplit[1]) p.elaas_receipt_url = urlSplit[1];
+                    if (!p.note && noteSplit[1]) p.note = noteSplit[1];
+                } else if (!p.note && p.status === 'completed' && p.reject_reason) {
+                    p.note = p.reject_reason;
+                }
+            });
+            if (!Array.isArray(statePayments)) statePayments = [];
+            statePayments = statePayments.filter(p => p.customer_id !== customerId).concat(payRes.data);
+        }
+
+        // 5. Rebuild monthly status for THIS customer only (O(1) fast path, no full-table loop)
+        if (!stateMonthlyStatus) stateMonthlyStatus = {};
+        const custMs = {};
+        if (!statusRes.error && Array.isArray(statusRes.data)) {
+            statusRes.data.forEach(row => {
+                if (!custMs[row.fiscal_year]) custMs[row.fiscal_year] = {};
+                custMs[row.fiscal_year][row.month_key] = row.status;
+            });
+        }
+
+        // Apply exemptions for this customer only
+        const custExemptions = (!exemptRes.error && Array.isArray(exemptRes.data))
+            ? exemptRes.data
+            : (Array.isArray(stateExemptions) ? stateExemptions.filter(ex => ex.customer_id === customerId) : []);
+        custExemptions.forEach(ex => {
+            const baseFy = ex.fiscal_year ? String(ex.fiscal_year) : '';
+            if (baseFy && Array.isArray(ex.month_keys)) {
+                if (!custMs[baseFy]) custMs[baseFy] = {};
+                ex.month_keys.forEach(k => {
+                    if (k && custMs[baseFy][k] !== 'paid') custMs[baseFy][k] = 'exempted';
+                });
+            }
+            if (Array.isArray(ex.months_exempted)) {
+                ex.months_exempted.forEach(m => {
+                    if (!m) return;
+                    const str = String(m).trim();
+                    const parts = str.split(' ');
+                    let yrStr = parts.length > 1 ? parts[parts.length - 1] : '';
+                    if (yrStr.length === 2 && !isNaN(yrStr)) yrStr = '25' + yrStr;
+                    const monthName = parts.length > 1 ? parts.slice(0, -1).join(' ') : str;
+                    const mIdx = WASTE_MONTHS.indexOf(monthName);
+                    if (mIdx >= 0) {
+                        const mk = WASTE_MONTH_KEYS[mIdx];
+                        let derivedFy = yrStr;
+                        if (derivedFy && !isNaN(derivedFy)) {
+                            if (monthName.indexOf('ต.ค.') > -1 || monthName.indexOf('พ.ย.') > -1 || monthName.indexOf('ธ.ค.') > -1) {
+                                derivedFy = String(parseInt(derivedFy, 10) + 1);
+                            }
+                        } else {
+                            derivedFy = baseFy;
+                        }
+                        if (derivedFy) {
+                            if (!custMs[derivedFy]) custMs[derivedFy] = {};
+                            if (custMs[derivedFy][mk] !== 'paid') custMs[derivedFy][mk] = 'exempted';
+                        }
+                    }
+                });
+            }
+        });
+
+        // Apply start_date exemptions for this customer only
+        const targetCust = (!custRes.error && custRes.data) ? custRes.data : getCustomerByIdFast(customerId);
+        if (targetCust && targetCust.start_date) {
+            const d = new Date(targetCust.start_date);
+            if (!isNaN(d.getTime())) {
+                const now = new Date();
+                const currentFy = now.getMonth() >= 9 ? now.getFullYear() + 544 : now.getFullYear() + 543;
+                const startYear = d.getFullYear();
+                const startMonth = d.getMonth();
+                const startFy = startMonth >= 9 ? startYear + 544 : startYear + 543;
+                for (let fy = 2567; fy <= currentFy + 2; fy++) {
+                    if (!custMs[fy]) custMs[fy] = {};
+                    WASTE_MONTH_KEYS.forEach((mk, i) => {
+                        if (custMs[fy][mk] === 'paid' || custMs[fy][mk] === 'pending') return;
+                        if (fy < startFy) {
+                            custMs[fy][mk] = 'exempted';
+                        } else if (fy === startFy) {
+                            const keyMonth = i < 3 ? i + 9 : i - 3;
+                            if (startMonth >= 9) {
+                                if (keyMonth >= 9 && keyMonth < startMonth) custMs[fy][mk] = 'exempted';
+                            } else {
+                                if (keyMonth >= 9 || keyMonth < startMonth) custMs[fy][mk] = 'exempted';
+                            }
+                        }
+                    });
+                }
+            }
+        }
+
+        // Apply payments for this customer only
+        const custPayments = (!payRes.error && Array.isArray(payRes.data))
+            ? payRes.data
+            : (Array.isArray(statePayments) ? statePayments.filter(p => p.customer_id === customerId) : []);
+        custPayments.forEach(p => {
+            if (!p || p.status === 'cancelled') return;
+            let pm = p.months_paid;
+            if (typeof pm === 'string') {
+                try { pm = JSON.parse(pm); } catch (e) { pm = pm.split(','); }
+            }
+            if (!Array.isArray(pm)) return;
+            pm.forEach(m => {
+                if (!m) return;
+                const str = String(m).trim();
+                if (WASTE_MONTH_KEYS.includes(str)) {
+                    const fyToUse = String(p.fiscal_year || getCurrentFiscalYear());
+                    if (!custMs[fyToUse]) custMs[fyToUse] = {};
+                    custMs[fyToUse][str] = 'paid';
+                    return;
+                }
+                const parts = str.split(' ');
+                let yrStr = parts.length > 1 ? parts[parts.length - 1] : '';
+                if (yrStr.length === 2 && !isNaN(yrStr)) yrStr = '25' + yrStr;
+                const monthName = parts.length > 1 ? parts.slice(0, -1).join(' ') : str;
+                const mIdx = WASTE_MONTHS.indexOf(monthName);
+                if (mIdx >= 0) {
+                    const mk = WASTE_MONTH_KEYS[mIdx];
+                    let derivedFy = yrStr;
+                    if (derivedFy && !isNaN(derivedFy)) {
+                        if (monthName.indexOf('ต.ค.') > -1 || monthName.indexOf('พ.ย.') > -1 || monthName.indexOf('ธ.ค.') > -1) {
+                            derivedFy = String(parseInt(derivedFy, 10) + 1);
+                        }
+                    } else {
+                        derivedFy = p.fiscal_year;
+                    }
+                    if (!derivedFy) derivedFy = getCurrentFiscalYear();
+                    derivedFy = String(derivedFy);
+                    if (!custMs[derivedFy]) custMs[derivedFy] = {};
+                    custMs[derivedFy][mk] = 'paid';
+                }
+            });
+        });
+
+        stateMonthlyStatus[customerId] = custMs;
+
+        return targetCust;
+    } catch (err) {
+        console.warn('syncCustomerRealtimeData warning:', err);
+        return getCustomerByIdFast(customerId);
+    }
+}
+
+let wasteRealtimeChannel = null;
+let wasteRealtimeTimer = null;
+
+function notifyWasteRealtimeListeners(table = 'all', payload = null) {
+    try {
+        window.dispatchEvent(new CustomEvent('waste:realtime-updated', { detail: { table, payload } }));
+        if (typeof window.onWasteRealtimeUpdate === 'function') {
+            window.onWasteRealtimeUpdate(table, payload);
+        }
+    } catch (e) {}
+}
+
+// ============================================
+// HOUSE LOCATIONS REGISTRY (ทะเบียนตำแหน่งบ้านเลขที่จากแผนที่ภาษี)
+// เชื่อมโยงสองทางกับทะเบียนลูกค้าขยะ (waste_customers)
+// ============================================
+let stateHouseLocations = null;
+let stateHouseLocationsByKey = null;
+let houseLocationsTableMissing = false;
+
+function getDefaultWasteSubdistrict() {
+    try {
+        const s = stateSettings || JSON.parse(localStorage.getItem(STORAGE_KEYS.settings) || '{}');
+        if (s && s.org_subdistrict_name) return String(s.org_subdistrict_name).replace(/^(?:ตำบล|ต\.)\s*/i, '').trim();
+        if (s && s.org_name) {
+            const m = String(s.org_name).match(/(?:เทศบาลเมือง|เทศบาลตำบล|เทศบาลนคร|องค์การบริหารส่วนตำบล|อบต\.)\s*(.+)/);
+            if (m && m[1]) return m[1].trim();
+        }
+    } catch (e) {}
+    return 'บ้านเป็ด';
+}
+
+function toArabicDigits(str) {
+    return String(str).replace(/[๐-๙]/g, d => String('๐๑๒๓๔๕๖๗๘๙'.indexOf(d)));
+}
+
+function normalizeHouseNo(v) {
+    if (v === undefined || v === null) return '';
+    return toArabicDigits(v)
+        .replace(/^(?:บ้านเลขที่|เลขที่)\s*/i, '')
+        .replace(/\s+/g, '')
+        .trim();
+}
+
+function normalizeMoo(v) {
+    if (v === undefined || v === null) return '';
+    let s = toArabicDigits(v)
+        .replace(/^(?:หมู่ที่|หมู่|ม\.)\s*/i, '')
+        .trim();
+    if (!s || s === '-') return '';
+    if (/^\d+$/.test(s)) s = String(parseInt(s, 10));
+    return s;
+}
+
+function normalizeSubdistrict(v) {
+    const defaultSub = getDefaultWasteSubdistrict();
+    if (v === undefined || v === null || String(v).trim() === '' || String(v).trim() === '-') {
+        return defaultSub;
+    }
+    const cleaned = String(v)
+        .replace(/^(?:ตำบล|ต\.|แขวง)\s*/i, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    // แปลงค่าตำบลเริ่มต้นเก่าจากเทมเพลตเดิม ('เหมืองหม้อ') ให้ตรงกับตำบลของหน่วยงานปัจจุบัน (เช่น 'บ้านเป็ด')
+    if (!cleaned || cleaned === '-' || (cleaned === 'เหมืองหม้อ' && defaultSub && defaultSub !== 'เหมืองหม้อ')) {
+        return defaultSub;
+    }
+    return cleaned;
+}
+
+function makeHouseLocationKey(houseNo, moo, subdistrict) {
+    return `${normalizeHouseNo(houseNo)}|${normalizeMoo(moo)}|${normalizeSubdistrict(subdistrict)}`;
+}
+
+function makeHouseLocationId(houseNo, moo, subdistrict) {
+    const h = normalizeHouseNo(houseNo).replace(/[^a-zA-Z0-9ก-๙\/\-_]/g, '');
+    const m = normalizeMoo(moo) || '0';
+    const sub = normalizeSubdistrict(subdistrict).replace(/\s+/g, '');
+    return `HL-${sub}-${m}-${h}`;
+}
+
+function rebuildHouseLocationsMap(list) {
+    stateHouseLocationsByKey = new Map();
+    if (Array.isArray(list)) {
+        for (let i = 0; i < list.length; i++) {
+            const item = list[i];
+            if (!item) continue;
+            const key = makeHouseLocationKey(item.house_no, item.moo, item.subdistrict);
+            stateHouseLocationsByKey.set(key, item);
+        }
+    }
+}
+
+function getWasteHouseLocations() {
+    if (stateHouseLocations !== null) return stateHouseLocations;
+    if (typeof supabaseClient !== 'undefined' && supabaseClient && !houseLocationsTableMissing) return [];
+    const local = getWasteData('houseLocations');
+    return Array.isArray(local) ? local : [];
+}
+
+function findHouseLocationByAddress(houseNo, moo, subdistrict) {
+    const list = getWasteHouseLocations();
+    if (!stateHouseLocationsByKey && list) {
+        rebuildHouseLocationsMap(list);
+    }
+    if (stateHouseLocationsByKey) {
+        return stateHouseLocationsByKey.get(makeHouseLocationKey(houseNo, moo, subdistrict)) || null;
+    }
+    return null;
+}
+
+async function fetchWasteHouseLocations() {
+    if (typeof supabaseClient !== 'undefined' && supabaseClient) {
+        const { data, error } = await fetchAllFromSupabase('waste_house_locations', 'updated_at', false);
+        if (!error && Array.isArray(data)) {
+            houseLocationsTableMissing = false;
+            stateHouseLocations = data;
+            rebuildHouseLocationsMap(stateHouseLocations);
+            saveWasteData('houseLocations', data);
+            return data;
+        } else if (error) {
+            const msg = String(error.message || error.details || '');
+            if (error.code === '42P01' || error.code === 'PGRST205' || msg.includes('waste_house_locations')) {
+                houseLocationsTableMissing = true;
+            }
+            console.warn('Supabase fetch waste_house_locations warning:', error);
+        }
+    }
+    stateHouseLocations = getWasteData('houseLocations') || [];
+    rebuildHouseLocationsMap(stateHouseLocations);
+    return stateHouseLocations;
+}
+
+function buildCustomerAddressIndex(customersList) {
+    const map = new Map();
+    const list = Array.isArray(customersList) ? customersList : getWasteCustomers();
+    for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        if (!c || c.status === 'deleted') continue;
+        const h = normalizeHouseNo(c.house_no);
+        if (!h || h === '-') continue;
+        const key = makeHouseLocationKey(c.house_no, c.moo, c.subdistrict);
+        let arr = map.get(key);
+        if (!arr) {
+            arr = [];
+            map.set(key, arr);
+        }
+        arr.push(c);
+    }
+    return map;
+}
+
+async function saveWasteHouseLocationDB(loc, options = {}) {
+    const normHouse = normalizeHouseNo(loc.house_no);
+    const normMoo = normalizeMoo(loc.moo);
+    const normSub = normalizeSubdistrict(loc.subdistrict);
+    const latNum = parseFloat(loc.lat);
+    const lngNum = parseFloat(loc.lng);
+    if (!normHouse || isNaN(latNum) || isNaN(lngNum)) {
+        throw new Error('ข้อมูลบ้านเลขที่หรือพิกัดไม่ถูกต้อง');
+    }
+
+    const custIndex = buildCustomerAddressIndex();
+    const matchedCustomers = custIndex.get(makeHouseLocationKey(normHouse, normMoo, normSub)) || [];
+    const isLinked = matchedCustomers.length > 0;
+    const linkedIds = isLinked ? matchedCustomers.map(c => c.id).join(', ') : null;
+    const linkedNames = isLinked ? matchedCustomers.map(c => c.name || '-').join(', ') : null;
+
+    const record = {
+        id: loc.id || makeHouseLocationId(normHouse, normMoo, normSub),
+        house_no: normHouse,
+        moo: normMoo,
+        subdistrict: normSub,
+        lat: Number(latNum.toFixed(6)),
+        lng: Number(lngNum.toFixed(6)),
+        is_linked: isLinked,
+        linked_customer_id: linkedIds,
+        linked_customer_name: linkedNames,
+        source: loc.source || 'manual',
+        updated_at: new Date().toISOString()
+    };
+
+    if (typeof supabaseClient !== 'undefined' && supabaseClient) {
+        const { error } = await supabaseClient
+            .from('waste_house_locations')
+            .upsert(record, { onConflict: 'id' });
+        if (error) {
+            const msg = String(error.message || '');
+            if (error.code === '42P01' || error.code === 'PGRST205' || msg.includes('waste_house_locations')) {
+                houseLocationsTableMissing = true;
+            }
+            console.error('Error saving house location to Supabase:', error);
+            throw error;
+        }
+        houseLocationsTableMissing = false;
+    }
+
+    const list = Array.isArray(stateHouseLocations) ? [...stateHouseLocations] : getWasteData('houseLocations');
+    const idx = list.findIndex(x => x.id === record.id || makeHouseLocationKey(x.house_no, x.moo, x.subdistrict) === makeHouseLocationKey(normHouse, normMoo, normSub));
+    if (idx >= 0) list[idx] = record; else list.unshift(record);
+    stateHouseLocations = list;
+    rebuildHouseLocationsMap(stateHouseLocations);
+    saveWasteData('houseLocations', stateHouseLocations);
+
+    // อัปเดตพิกัดกลับไปยังทะเบียนลูกค้าที่เชื่อมโยงด้วย
+    if (!options.skipCustomerSync && matchedCustomers.length > 0) {
+        for (const c of matchedCustomers) {
+            if (Number(c.lat || 0) !== record.lat || Number(c.lng || 0) !== record.lng) {
+                const updatedCust = Object.assign({}, c, { lat: record.lat, lng: record.lng });
+                await saveWasteCustomerDB(updatedCust, { skipLocationSync: true });
+            }
+        }
+    }
+
+    return record;
+}
+
+async function deleteWasteHouseLocationDB(id) {
+    if (typeof supabaseClient !== 'undefined' && supabaseClient) {
+        const { error } = await supabaseClient.from('waste_house_locations').delete().eq('id', id);
+        if (error) {
+            console.error('Error deleting house location:', error);
+            throw error;
+        }
+    }
+    const list = (Array.isArray(stateHouseLocations) ? stateHouseLocations : getWasteData('houseLocations')).filter(x => x.id !== id);
+    stateHouseLocations = list;
+    rebuildHouseLocationsMap(stateHouseLocations);
+    saveWasteData('houseLocations', stateHouseLocations);
+    return true;
+}
+
+async function bulkImportHouseLocationsDB(rawRows, options = {}) {
+    const overwriteCustomerCoords = !!options.overwriteCustomerCoords;
+    const customers = getWasteCustomers();
+    const custIndex = buildCustomerAddressIndex(customers);
+
+    const dedupMap = new Map();
+    const nowIso = new Date().toISOString();
+
+    for (let i = 0; i < rawRows.length; i++) {
+        const r = rawRows[i];
+        const normHouse = normalizeHouseNo(r.house_no);
+        const normMoo = normalizeMoo(r.moo);
+        const normSub = normalizeSubdistrict(r.subdistrict);
+        const latNum = parseFloat(r.lat);
+        const lngNum = parseFloat(r.lng);
+        if (!normHouse || isNaN(latNum) || isNaN(lngNum)) continue;
+
+        const key = makeHouseLocationKey(normHouse, normMoo, normSub);
+        const matched = custIndex.get(key) || [];
+        const isLinked = matched.length > 0;
+
+        dedupMap.set(key, {
+            id: makeHouseLocationId(normHouse, normMoo, normSub),
+            house_no: normHouse,
+            moo: normMoo,
+            subdistrict: normSub,
+            lat: Number(latNum.toFixed(6)),
+            lng: Number(lngNum.toFixed(6)),
+            is_linked: isLinked,
+            linked_customer_id: isLinked ? matched.map(c => c.id).join(', ') : null,
+            linked_customer_name: isLinked ? matched.map(c => c.name || '-').join(', ') : null,
+            source: r.source || 'tax_map_excel',
+            updated_at: nowIso
+        });
+    }
+
+    const records = Array.from(dedupMap.values());
+    if (records.length === 0) {
+        return { importedCount: 0, linkedCount: 0, unlinkedCount: 0, customersUpdated: 0 };
+    }
+
+    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : () => {};
+
+    if (typeof supabaseClient !== 'undefined' && supabaseClient) {
+        const batchSize = 500;
+        for (let i = 0; i < records.length; i += batchSize) {
+            onProgress(`กำลังบันทึกตำแหน่งบ้านเลขที่ ${Math.min(i + batchSize, records.length).toLocaleString()} / ${records.length.toLocaleString()} หลัง...`);
+            const chunk = records.slice(i, i + batchSize);
+            let { error } = await supabaseClient
+                .from('waste_house_locations')
+                .upsert(chunk, { onConflict: 'id' });
+            if (error) {
+                const msg = String(error.message || '');
+                if (error.code === '42P01' || error.code === 'PGRST205' || msg.includes('waste_house_locations')) {
+                    houseLocationsTableMissing = true;
+                }
+                throw error;
+            }
+        }
+        houseLocationsTableMissing = false;
+    }
+
+    // อัปเดตพิกัดให้ลูกค้าที่ตรงกับบ้านเลขที่ หมู่ ตำบล (Batch Upsert เพื่อความเร็วสูงสุด)
+    const defaultSub = getDefaultWasteSubdistrict();
+    const customersToUpdateMap = new Map();
+    records.forEach(loc => {
+        if (!loc.is_linked) return;
+        const key = makeHouseLocationKey(loc.house_no, loc.moo, loc.subdistrict);
+        const matched = custIndex.get(key) || [];
+        matched.forEach(c => {
+            const hasCoords = c.lat !== null && c.lat !== undefined && c.lat !== '' && c.lng !== null && c.lng !== undefined && c.lng !== '';
+            const needCoords = (!hasCoords || overwriteCustomerCoords) && (Number(c.lat || 0) !== loc.lat || Number(c.lng || 0) !== loc.lng);
+            const needSubFix = (c.subdistrict === 'เหมืองหม้อ' && defaultSub !== 'เหมืองหม้อ') || !c.subdistrict;
+            if (needCoords || needSubFix) {
+                const updatedRow = Object.assign({}, c, {
+                    subdistrict: needSubFix ? loc.subdistrict : c.subdistrict,
+                    lat: needCoords ? loc.lat : c.lat,
+                    lng: needCoords ? loc.lng : c.lng
+                });
+                customersToUpdateMap.set(c.id, updatedRow);
+            }
+        });
+    });
+
+    const customersToUpdate = Array.from(customersToUpdateMap.values());
+    if (customersToUpdate.length > 0 && typeof supabaseClient !== 'undefined' && supabaseClient) {
+        const batchSize = 300;
+        for (let i = 0; i < customersToUpdate.length; i += batchSize) {
+            onProgress(`กำลังอัปเดตพิกัดทะเบียนลูกค้า ${Math.min(i + batchSize, customersToUpdate.length).toLocaleString()} / ${customersToUpdate.length.toLocaleString()} ราย...`);
+            const chunk = customersToUpdate.slice(i, i + batchSize);
+            const { error } = await supabaseClient.from('waste_customers').upsert(chunk, { onConflict: 'id' });
+            if (error) {
+                console.warn('Batch customer upsert warning, retrying without subdistrict:', error);
+                const cleanChunk = chunk.map(row => { const cp = Object.assign({}, row); delete cp.subdistrict; return cp; });
+                await supabaseClient.from('waste_customers').upsert(cleanChunk, { onConflict: 'id' });
+            }
+        }
+    }
+
+    onProgress('กำลังโหลดข้อมูลล่าสุด...');
+    await Promise.allSettled([fetchWasteHouseLocations(), fetchWasteCustomers()]);
+
+    const linkedCount = records.filter(r => r.is_linked).length;
+    const unlinkedCount = records.length - linkedCount;
+
+    if (typeof logWasteActivity === 'function') {
+        logWasteActivity({
+            category: 'edit',
+            action_type: 'CREATE',
+            action_label: 'นำเข้าทะเบียนตำแหน่งบ้านเลขที่ (แผนที่ภาษี)',
+            module: 'ทะเบียนตำแหน่งบ้านเลขที่',
+            module_key: 'waste-house-locations',
+            target_id: 'EXCEL_IMPORT',
+            target_name: `นำเข้า ${records.length} ตำแหน่ง`,
+            detail: `นำเข้าตำแหน่งบ้านเลขที่จาก Excel แผนที่ภาษี จำนวน ${records.length} หลัง (เชื่อมโยงทะเบียนลูกค้าแล้ว ${linkedCount} หลัง, ยังไม่เชื่อมโยง ${unlinkedCount} หลัง, อัปเดตพิกัดลูกค้า ${customersToUpdate.length} ราย)`
+        });
+    }
+
+    return {
+        importedCount: records.length,
+        linkedCount,
+        unlinkedCount,
+        customersUpdated: customersToUpdate.length
+    };
+}
+
+async function syncAllHouseLocationsWithCustomers(options = {}) {
+    const overwriteCustomerCoords = !!options.overwriteCustomerCoords;
+    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : () => {};
+
+    onProgress('กำลังดึงข้อมูลทะเบียนลูกค้าและตำแหน่งบ้านเลขที่จาก Supabase...');
+    await Promise.allSettled([fetchWasteSettings(), fetchWasteCustomers(), fetchWasteHouseLocations()]);
+
+    const locations = getWasteHouseLocations();
+    const customers = getWasteCustomers();
+    const custIndex = buildCustomerAddressIndex(customers);
+    const defaultSub = getDefaultWasteSubdistrict();
+
+    const locUpdates = [];
+    const custUpdatesMap = new Map();
+    const nowIso = new Date().toISOString();
+    let linkedCount = 0;
+
+    locations.forEach(loc => {
+        const key = makeHouseLocationKey(loc.house_no, loc.moo, loc.subdistrict);
+        const matched = custIndex.get(key) || [];
+        const isLinked = matched.length > 0;
+        const linkedIds = isLinked ? matched.map(c => c.id).join(', ') : null;
+        const linkedNames = isLinked ? matched.map(c => c.name || '-').join(', ') : null;
+
+        if (isLinked) linkedCount++;
+
+        const changed =
+            Boolean(loc.is_linked) !== isLinked ||
+            String(loc.linked_customer_id || '') !== String(linkedIds || '') ||
+            String(loc.linked_customer_name || '') !== String(linkedNames || '');
+
+        if (changed) {
+            locUpdates.push({
+                id: loc.id,
+                house_no: loc.house_no,
+                moo: loc.moo,
+                subdistrict: loc.subdistrict,
+                lat: loc.lat,
+                lng: loc.lng,
+                is_linked: isLinked,
+                linked_customer_id: linkedIds,
+                linked_customer_name: linkedNames,
+                source: loc.source || 'tax_map_excel',
+                updated_at: nowIso
+            });
+        }
+
+        if (isLinked && loc.lat && loc.lng) {
+            matched.forEach(c => {
+                const hasCoords = c.lat !== null && c.lat !== undefined && c.lat !== '' && c.lng !== null && c.lng !== undefined && c.lng !== '';
+                const needCoords = (!hasCoords || overwriteCustomerCoords) && (Number(c.lat || 0) !== Number(loc.lat) || Number(c.lng || 0) !== Number(loc.lng));
+                const needSubFix = (c.subdistrict === 'เหมืองหม้อ' && defaultSub !== 'เหมืองหม้อ') || !c.subdistrict;
+                if (needCoords || needSubFix) {
+                    custUpdatesMap.set(c.id, Object.assign({}, c, {
+                        subdistrict: needSubFix ? loc.subdistrict : c.subdistrict,
+                        lat: needCoords ? Number(loc.lat) : c.lat,
+                        lng: needCoords ? Number(loc.lng) : c.lng
+                    }));
+                }
+            });
+        }
+    });
+
+    const custUpdates = Array.from(custUpdatesMap.values());
+
+    if (typeof supabaseClient !== 'undefined' && supabaseClient) {
+        if (locUpdates.length > 0) {
+            const batchSize = 500;
+            for (let i = 0; i < locUpdates.length; i += batchSize) {
+                onProgress(`กำลังอัปเดตสถานะเชื่อมโยงในทะเบียนตำแหน่ง ${Math.min(i + batchSize, locUpdates.length).toLocaleString()} / ${locUpdates.length.toLocaleString()} หลัง...`);
+                const chunk = locUpdates.slice(i, i + batchSize);
+                const { error } = await supabaseClient.from('waste_house_locations').upsert(chunk, { onConflict: 'id' });
+                if (error) throw error;
+            }
+        }
+        if (custUpdates.length > 0) {
+            const batchSize = 300;
+            for (let i = 0; i < custUpdates.length; i += batchSize) {
+                onProgress(`กำลังอัปเดตพิกัดเข้าทะเบียนลูกค้า ${Math.min(i + batchSize, custUpdates.length).toLocaleString()} / ${custUpdates.length.toLocaleString()} ราย...`);
+                const chunk = custUpdates.slice(i, i + batchSize);
+                const { error } = await supabaseClient.from('waste_customers').upsert(chunk, { onConflict: 'id' });
+                if (error) {
+                    console.warn('Batch customer upsert warning, retrying without subdistrict:', error);
+                    const cleanChunk = chunk.map(row => { const cp = Object.assign({}, row); delete cp.subdistrict; return cp; });
+                    await supabaseClient.from('waste_customers').upsert(cleanChunk, { onConflict: 'id' });
+                }
+            }
+        }
+    }
+
+    onProgress('กำลังรีเฟรชข้อมูลล่าสุด...');
+    await Promise.allSettled([fetchWasteHouseLocations(), fetchWasteCustomers()]);
+
+    return {
+        totalLocations: locations.length,
+        linkedCount,
+        unlinkedCount: locations.length - linkedCount,
+        locationsUpdated: locUpdates.length,
+        customersUpdated: custUpdates.length
+    };
+}
+
+async function syncCustomerLocationToHouseRegistry(customer, previousCustomer = null) {
+    if (!customer || customer.status === 'deleted') return;
+    if (houseLocationsTableMissing) return;
+
+    const normHouse = normalizeHouseNo(customer.house_no);
+    const normMoo = normalizeMoo(customer.moo);
+    const normSub = normalizeSubdistrict(customer.subdistrict);
+    if (!normHouse || normHouse === '-') return;
+
+    // ตรวจสอบให้มีข้อมูลตำแหน่งในหน่วยความจำก่อน
+    if (stateHouseLocations === null && typeof supabaseClient !== 'undefined' && supabaseClient) {
+        await fetchWasteHouseLocations();
+        if (houseLocationsTableMissing) return;
+    }
+
+    const custIndex = buildCustomerAddressIndex();
+    const addrKey = makeHouseLocationKey(normHouse, normMoo, normSub);
+    const matchedCustomers = custIndex.get(addrKey) || [customer];
+    const linkedIds = matchedCustomers.map(c => c.id).join(', ');
+    const linkedNames = matchedCustomers.map(c => c.name || '-').join(', ');
+
+    const existingLoc = findHouseLocationByAddress(normHouse, normMoo, normSub);
+    const latNum = parseFloat(customer.lat);
+    const lngNum = parseFloat(customer.lng);
+    const hasValidCoords = !isNaN(latNum) && !isNaN(lngNum);
+
+    if (hasValidCoords) {
+        const updatedRecord = {
+            id: existingLoc ? existingLoc.id : makeHouseLocationId(normHouse, normMoo, normSub),
+            house_no: normHouse,
+            moo: normMoo,
+            subdistrict: normSub,
+            lat: Number(latNum.toFixed(6)),
+            lng: Number(lngNum.toFixed(6)),
+            is_linked: true,
+            linked_customer_id: linkedIds,
+            linked_customer_name: linkedNames,
+            source: existingLoc ? (existingLoc.source || 'tax_map_excel') : 'customer_registry',
+            updated_at: new Date().toISOString()
+        };
+
+        if (typeof supabaseClient !== 'undefined' && supabaseClient) {
+            const { error } = await supabaseClient
+                .from('waste_house_locations')
+                .upsert(updatedRecord, { onConflict: 'id' });
+            if (error) {
+                const msg = String(error.message || '');
+                if (error.code === '42P01' || error.code === 'PGRST205' || msg.includes('waste_house_locations')) {
+                    houseLocationsTableMissing = true;
+                }
+                return;
+            }
+        }
+
+        const list = Array.isArray(stateHouseLocations) ? [...stateHouseLocations] : getWasteData('houseLocations');
+        const idx = list.findIndex(x => x.id === updatedRecord.id);
+        if (idx >= 0) list[idx] = updatedRecord; else list.unshift(updatedRecord);
+        stateHouseLocations = list;
+        rebuildHouseLocationsMap(stateHouseLocations);
+        saveWasteData('houseLocations', stateHouseLocations);
+    } else if (existingLoc && existingLoc.lat && existingLoc.lng) {
+        // หากลูกค้ายังไม่มีพิกัด แต่ในทะเบียนตำแหน่งมีบ้านเลขที่ หมู่ ตำบล ตรงกัน -> เชื่อมโยงและเติมพิกัดให้ลูกค้าอัตโนมัติ
+        if (typeof supabaseClient !== 'undefined' && supabaseClient) {
+            await supabaseClient
+                .from('waste_house_locations')
+                .update({
+                    is_linked: true,
+                    linked_customer_id: linkedIds,
+                    linked_customer_name: linkedNames,
+                    updated_at: new Date().toISOString()
+                })
+                .eq('id', existingLoc.id);
+            await supabaseClient
+                .from('waste_customers')
+                .update({ lat: existingLoc.lat, lng: existingLoc.lng })
+                .eq('id', customer.id);
+        }
+        await Promise.allSettled([fetchWasteHouseLocations(), fetchWasteCustomers()]);
+    }
+
+    // หากลูกค้าเปลี่ยนบ้านเลขที่/หมู่/ตำบล ให้อัปเดตสถานะเชื่อมโยงของบ้านเดิมด้วย
+    if (previousCustomer) {
+        const oldKey = makeHouseLocationKey(previousCustomer.house_no, previousCustomer.moo, previousCustomer.subdistrict);
+        if (oldKey !== addrKey) {
+            await unlinkDeletedCustomerFromHouseRegistry(customer.id, previousCustomer);
+        }
+    }
+}
+
+async function unlinkDeletedCustomerFromHouseRegistry(customerId, oldCustomer) {
+    if (!oldCustomer || houseLocationsTableMissing) return;
+    if (stateHouseLocations === null && typeof supabaseClient !== 'undefined' && supabaseClient) {
+        await fetchWasteHouseLocations();
+        if (houseLocationsTableMissing) return;
+    }
+
+    const oldLoc = findHouseLocationByAddress(oldCustomer.house_no, oldCustomer.moo, oldCustomer.subdistrict);
+    if (!oldLoc) return;
+
+    const custIndex = buildCustomerAddressIndex();
+    const oldKey = makeHouseLocationKey(oldCustomer.house_no, oldCustomer.moo, oldCustomer.subdistrict);
+    const remaining = (custIndex.get(oldKey) || []).filter(c => c.id !== customerId);
+    const isLinked = remaining.length > 0;
+    const linkedIds = isLinked ? remaining.map(c => c.id).join(', ') : null;
+    const linkedNames = isLinked ? remaining.map(c => c.name || '-').join(', ') : null;
+
+    if (typeof supabaseClient !== 'undefined' && supabaseClient) {
+        await supabaseClient
+            .from('waste_house_locations')
+            .update({
+                is_linked: isLinked,
+                linked_customer_id: linkedIds,
+                linked_customer_name: linkedNames,
+                updated_at: new Date().toISOString()
+            })
+            .eq('id', oldLoc.id);
+    }
+
+    oldLoc.is_linked = isLinked;
+    oldLoc.linked_customer_id = linkedIds;
+    oldLoc.linked_customer_name = linkedNames;
+    rebuildHouseLocationsMap(stateHouseLocations);
+    saveWasteData('houseLocations', stateHouseLocations);
+}
+
+function scheduleWasteRealtimeRefresh(table, payload) {
+    if (wasteRealtimeTimer) clearTimeout(wasteRealtimeTimer);
+    wasteRealtimeTimer = setTimeout(async () => {
+        try {
+            if (table === 'waste_exemptions' || table === 'waste_monthly_status') {
+                await Promise.allSettled([fetchWasteExemptions(), fetchMonthlyStatus()]);
+            } else if (table === 'waste_payments') {
+                await Promise.allSettled([fetchWastePayments(), fetchMonthlyStatus()]);
+            } else if (table === 'waste_customers' || table === 'waste_fee_history') {
+                const targetCid = (payload && payload.new && (payload.new.customer_id || payload.new.id)) ||
+                                  (payload && payload.old && (payload.old.customer_id || payload.old.id));
+                if (targetCid) {
+                    await syncCustomerRealtimeData(targetCid);
+                } else {
+                    await fetchWasteCustomers();
+                }
+            } else if (table === 'waste_fee_types') {
+                await fetchWasteFeeTypes();
+            } else if (table === 'waste_register_requests') {
+                await fetchRegisterRequestsDB();
+            } else if (table === 'waste_house_locations') {
+                await fetchWasteHouseLocations();
+            } else if (table === 'all') {
+                await Promise.allSettled([
+                    fetchWasteFeeTypes(),
+                    fetchWastePayments(),
+                    fetchWasteExemptions(),
+                    fetchMonthlyStatus(),
+                    fetchRegisterRequestsDB(),
+                    fetchWasteHouseLocations()
+                ]);
+            }
+            notifyWasteRealtimeListeners(table, payload);
+        } catch (err) {
+            console.warn('Realtime refresh warning:', err);
+        }
+    }, 300);
+}
+
+function initWasteRealtimeSync() {
+    if (typeof supabaseClient === 'undefined' || !supabaseClient) return;
+    if (wasteRealtimeChannel) return;
+
+    try {
+        wasteRealtimeChannel = supabaseClient
+            .channel('waste_system_realtime_sync')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'waste_payments' }, payload => {
+                scheduleWasteRealtimeRefresh('waste_payments', payload);
+            })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'waste_exemptions' }, payload => {
+                scheduleWasteRealtimeRefresh('waste_exemptions', payload);
+            })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'waste_monthly_status' }, payload => {
+                scheduleWasteRealtimeRefresh('waste_monthly_status', payload);
+            })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'waste_customers' }, payload => {
+                scheduleWasteRealtimeRefresh('waste_customers', payload);
+            })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'waste_fee_history' }, payload => {
+                scheduleWasteRealtimeRefresh('waste_fee_history', payload);
+            })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'waste_fee_types' }, payload => {
+                scheduleWasteRealtimeRefresh('waste_fee_types', payload);
+            })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'waste_register_requests' }, payload => {
+                scheduleWasteRealtimeRefresh('waste_register_requests', payload);
+            })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'waste_house_locations' }, payload => {
+                scheduleWasteRealtimeRefresh('waste_house_locations', payload);
+            })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'garbage_payment_transactions' }, payload => {
+                notifyWasteRealtimeListeners('garbage_payment_transactions', payload);
+            })
+            .subscribe();
+
+        // Refresh when browser tab regains focus so data is always fresh across devices
+        window.addEventListener('focus', () => {
+            scheduleWasteRealtimeRefresh('all', null);
+        });
+    } catch (e) {
+        console.warn('initWasteRealtimeSync warning:', e);
+    }
+}
+
 // Initialize on load
-document.addEventListener('DOMContentLoaded', initWasteData);
+document.addEventListener('DOMContentLoaded', () => {
+    initWasteData();
+    setTimeout(initWasteRealtimeSync, 800);
+});

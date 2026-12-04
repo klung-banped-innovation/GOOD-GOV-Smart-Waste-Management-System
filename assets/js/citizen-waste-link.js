@@ -150,15 +150,24 @@ async function loadLinkModalRegisterStatus(showRefreshFeedback = false) {
 
     statusArea.style.display = 'block';
 
-    if (latestReq.status === 'pending') {
+    if (latestReq.status === 'pending' || latestReq.status === 'pending_finance') {
+        const isFinanceStep = latestReq.status === 'pending_finance';
+        const boxBg = isFinanceStep ? '#eff6ff' : '#fffbeb';
+        const boxBorder = isFinanceStep ? '#93c5fd' : '#fcd34d';
+        const leftBorder = isFinanceStep ? '#2563eb' : '#f59e0b';
+        const badgeCls = isFinanceStep ? 'bg-primary text-white' : 'bg-warning text-dark';
+        const badgeText = isFinanceStep ? 'ขั้นที่ 2: รอกองคลังอนุมัติ' : 'ขั้นที่ 1: รอกองสาธารณสุขตรวจสอบ';
+        const descText = isFinanceStep
+            ? 'กองสาธารณสุขตรวจสอบข้อมูลและกำหนดอัตราค่าธรรมเนียมเรียบร้อยแล้ว อยู่ระหว่างรอกองคลังอนุมัติเพื่อบันทึกเข้าทะเบียนลูกค้า'
+            : 'อยู่ระหว่างรอเจ้าหน้าที่กองสาธารณสุขตรวจสอบข้อมูลและกำหนดค่าธรรมเนียม (ขั้นที่ 1) จากนั้นจะส่งต่อให้กองคลังอนุมัติ (ขั้นที่ 2)';
         statusArea.innerHTML = `
-            <div class="p-3 rounded-3 shadow-sm" style="background: #fffbeb; border: 1px solid #fcd34d; border-left: 5px solid #f59e0b;">
+            <div class="p-3 rounded-3 shadow-sm" style="background: ${boxBg}; border: 1px solid ${boxBorder}; border-left: 5px solid ${leftBorder};">
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                     <div class="fw-bold text-dark" style="font-size: 0.95rem;">
-                        <i class="fa-solid fa-file-circle-Check text-warning me-1"></i>รายการคำขอลงทะเบียนค่าธรรมเนียมขยะ
+                        <i class="fa-solid fa-file-circle-check ${isFinanceStep ? 'text-primary' : 'text-warning'} me-1"></i>รายการคำขอลงทะเบียนค่าธรรมเนียมขยะ
                     </div>
-                    <span class="badge bg-warning text-dark px-3 py-1 rounded-pill fw-bold">
-                        <i class="fa-solid fa-clock me-1"></i>สถานะ: รออนุมัติ
+                    <span class="badge ${badgeCls} px-3 py-1 rounded-pill fw-bold">
+                        <i class="fa-solid fa-clock me-1"></i>สถานะ: ${badgeText}
                     </span>
                 </div>
                 <div class="text-sm text-dark mb-1">
@@ -169,9 +178,9 @@ async function loadLinkModalRegisterStatus(showRefreshFeedback = false) {
                 <div class="text-xs text-muted mb-2">
                     <i class="fa-regular fa-calendar me-1"></i>ยื่นคำขอเมื่อ: ${dateStr} น.
                 </div>
-                <div class="p-2 rounded bg-white border border-warning border-opacity-50 text-xs text-dark d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <span><i class="fa-solid fa-hourglass-half text-warning me-1"></i>อยู่ระหว่างรอเจ้าหน้าที่ตรวจสอบและอนุมัติ เมื่ออนุมัติแล้วจะสามารถค้นหาบ้านเลขที่และเชื่อมโยงข้อมูลได้ตามปกติ</span>
-                    <button type="button" class="btn btn-xs btn-outline-warning text-dark fw-semibold rounded-pill px-2 py-1" onclick="loadLinkModalRegisterStatus(true)">
+                <div class="p-2 rounded bg-white border ${isFinanceStep ? 'border-primary' : 'border-warning'} border-opacity-50 text-xs text-dark d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span><i class="fa-solid fa-hourglass-half ${isFinanceStep ? 'text-primary' : 'text-warning'} me-1"></i>${descText}</span>
+                    <button type="button" class="btn btn-xs ${isFinanceStep ? 'btn-outline-primary' : 'btn-outline-warning text-dark'} fw-semibold rounded-pill px-2 py-1" onclick="loadLinkModalRegisterStatus(true)">
                         <i class="fa-solid fa-rotate-right me-1"></i>เช็คสถานะ
                     </button>
                 </div>
@@ -212,6 +221,7 @@ async function loadLinkModalRegisterStatus(showRefreshFeedback = false) {
             autoSearchApprovedHouse(latestReq.house_no, latestReq.moo || '');
         }
     } else if (latestReq.status === 'rejected') {
+        const cleanRejectNote = String(latestReq.note || '').split('||META::')[0].trim();
         statusArea.innerHTML = `
             <div class="p-3 rounded-3 shadow-sm" style="background: #fef2f2; border: 1px solid #fca5a5; border-left: 5px solid #dc2626;">
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
@@ -223,7 +233,7 @@ async function loadLinkModalRegisterStatus(showRefreshFeedback = false) {
                 <div class="text-sm text-dark mb-1">
                     <strong>บ้านเลขที่:</strong> ${latestReq.house_no || '-'} หมู่ที่ ${latestReq.moo || '-'} (${latestReq.name || '-'})
                 </div>
-                ${latestReq.note ? `<div class="text-xs text-danger"><strong>เหตุผล:</strong> ${latestReq.note}</div>` : ''}
+                ${cleanRejectNote ? `<div class="text-xs text-danger"><strong>เหตุผล:</strong> ${cleanRejectNote}</div>` : ''}
                 <div class="text-xs text-muted mt-1">ท่านสามารถตรวจสอบข้อมูลและกดปุ่มลงทะเบียนด้านล่างเพื่อยื่นคำขอใหม่ได้</div>
             </div>
         `;

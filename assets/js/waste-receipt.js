@@ -66,7 +66,16 @@ async function buildReceiptHTML(payment) {
     var noteText = '';
     if (payment) {
         if (payment.note) noteText = String(payment.note).trim();
-        else if (payment.status === 'completed' && payment.reject_reason) noteText = String(payment.reject_reason).trim();
+        else if (payment.status === 'completed' && payment.reject_reason) {
+            var rawNote = String(payment.reject_reason).trim();
+            if (rawNote.indexOf('ELAAS::') === 0) {
+                var parts = rawNote.substring(7).split('||NOTE::');
+                if (!payment.elaas_receipt_no && parts[0]) payment.elaas_receipt_no = parts[0];
+                noteText = parts[1] ? parts[1].trim() : '';
+            } else {
+                noteText = rawNote;
+            }
+        }
     }
 
     var htmlString = `
@@ -101,7 +110,11 @@ async function buildReceiptHTML(payment) {
             <p style="margin:0;font-size:11px;color:#9ca3af">${orgAddress} ${orgPhone}</p>
         </div>
         <div class="info-grid">
-            <div class="info-item"><div class="info-label">เลขที่ใบเสร็จ</div><div class="info-value">${payment.receipt_no || '-'}</div></div>
+            <div class="info-item">
+                <div class="info-label">เลขที่ใบเสร็จจากระบบ</div>
+                <div class="info-value">${payment.receipt_no || '-'}</div>
+                ${payment.elaas_receipt_no ? `<div style="font-size:12px;color:#1a56db;font-weight:600;margin-top:2px;">เลขที่ใบเสร็จ (E-Laas): ${payment.elaas_receipt_no}</div>` : ''}
+            </div>
             <div class="info-item"><div class="info-label">วันที่</div><div class="info-value">${formatThaiDateFull(payment.date)}</div></div>
             <div class="info-item">
                 <div class="info-label">ชื่อผู้ชำระ</div>
@@ -135,7 +148,16 @@ async function buildSlipHTML(payment) {
     var noteText = '';
     if (payment) {
         if (payment.note) noteText = String(payment.note).trim();
-        else if (payment.status === 'completed' && payment.reject_reason) noteText = String(payment.reject_reason).trim();
+        else if (payment.status === 'completed' && payment.reject_reason) {
+            var rawNote = String(payment.reject_reason).trim();
+            if (rawNote.indexOf('ELAAS::') === 0) {
+                var parts = rawNote.substring(7).split('||NOTE::');
+                if (!payment.elaas_receipt_no && parts[0]) payment.elaas_receipt_no = parts[0];
+                noteText = parts[1] ? parts[1].trim() : '';
+            } else {
+                noteText = rawNote;
+            }
+        }
     }
     
     var staffSignatureHTML = '<div style="height:25px;"></div><div>(ลายมือชื่อ) ..........................................</div>';
@@ -177,7 +199,8 @@ async function buildSlipHTML(payment) {
     '@media print { @page { size: A4 portrait; margin: 15mm; } body { padding: 0; } }' +
     '</style></head><body>' +
     '<div class="center">' + orgLogo + '<h3>ใบเสร็จค่าขยะมูลฝอย</h3><p style="margin:5px 0;font-size:16px">' + orgName + '</p></div><hr>' +
-    '<div class="row"><span>เลขที่:</span><span>' + (payment.receipt_no || '-') + '</span></div>' +
+    '<div class="row"><span>เลขที่ใบเสร็จจากระบบ:</span><span>' + (payment.receipt_no || '-') + '</span></div>' +
+    (payment.elaas_receipt_no ? '<div class="row"><span>เลขที่ใบเสร็จจาก E-Laas:</span><span>' + payment.elaas_receipt_no + '</span></div>' : '') +
     '<div class="row"><span>วันที่:</span><span>' + dateFormatted + '</span></div><hr>' +
     '<div class="row"><span>ชื่อ:</span><span>' + (payment.customer_name || '-') + '</span></div>' +
     (noteText ? '<div class="row" style="font-size:15px;color:#4b5563;"><span>หมายเหตุ:</span><span>' + noteText + '</span></div>' : '') +
@@ -266,24 +289,37 @@ async function autoSaveReceiptToDrive(payment) {
             var a4Base64 = await htmlToImageBase64(a4Html, 794); // A4 width at 96 DPI, height auto-crops to content
             var slipBase64 = await htmlToImageBase64(slipHtml, 794); // Slip width (A4 width)
 
+            var filesPayload = [
+                {
+                    key: 'receipt',
+                    name: orgPrefix + '_Receipt_' + baseName + '.jpg',
+                    mimeType: 'image/jpeg',
+                    base64: a4Base64
+                },
+                {
+                    key: 'slip',
+                    name: orgPrefix + '_slip_' + baseName + '.jpg',
+                    mimeType: 'image/jpeg',
+                    base64: slipBase64
+                }
+            ];
+
+            if (payment._elaasFileData && payment._elaasFileData.base64) {
+                var extMatch = (payment._elaasFileData.name || '').match(/\.[a-zA-Z0-9]+$/);
+                var ext = extMatch ? extMatch[0] : (payment._elaasFileData.mimeType === 'application/pdf' ? '.pdf' : '.jpg');
+                filesPayload.push({
+                    key: 'elaas',
+                    name: orgPrefix + '_ELaas_' + baseName + ext,
+                    mimeType: payment._elaasFileData.mimeType || 'application/pdf',
+                    base64: payment._elaasFileData.base64
+                });
+            }
+
             var response = await fetch(GOOGLE_APPS_SCRIPT_URL, {
                 method: 'POST',
                 headers: { 'Content-Type': 'text/plain' },
                 body: JSON.stringify({
-                    files: [
-                        {
-                            key: 'receipt',
-                            name: orgPrefix + '_Receipt_' + baseName + '.jpg',
-                            mimeType: 'image/jpeg',
-                            base64: a4Base64
-                        },
-                        {
-                            key: 'slip',
-                            name: orgPrefix + '_slip_' + baseName + '.jpg',
-                            mimeType: 'image/jpeg',
-                            base64: slipBase64
-                        }
-                    ]
+                    files: filesPayload
                 })
             });
 
@@ -292,12 +328,14 @@ async function autoSaveReceiptToDrive(payment) {
             if (result.success && result.urls) {
                 const receiptUrl = result.urls.receipt;
                 const slipUrl = result.urls.slip;
+                const elaasUrl = result.urls.elaas || payment.elaas_receipt_url || null;
                 
                 console.log('✅ อัปโหลดไป Drive สำเร็จ:', result.urls);
 
                 // อัปเดตในตัวแปร payment โดยตรง
                 payment.receipt_url = receiptUrl;
                 if (slipUrl) payment.slip_url = slipUrl;
+                if (elaasUrl) payment.elaas_receipt_url = elaasUrl;
 
                 // บันทึก URL ลง Supabase
                 if (typeof supabaseClient !== 'undefined' && supabaseClient) {
@@ -305,7 +343,17 @@ async function autoSaveReceiptToDrive(payment) {
                     if (slipUrl) {
                         updateData.slip_url = slipUrl;
                     }
-                    await supabaseClient.from('waste_payments').update(updateData).eq('id', payment.id);
+                    if (elaasUrl) {
+                        updateData.elaas_receipt_url = elaasUrl;
+                    }
+                    const { error: updErr } = await supabaseClient.from('waste_payments').update(updateData).eq('id', payment.id);
+                    if (updErr && updErr.message && updErr.message.includes('elaas_receipt_url')) {
+                        delete updateData.elaas_receipt_url;
+                        await supabaseClient.from('waste_payments').update(updateData).eq('id', payment.id);
+                        if (typeof saveWastePaymentDB === 'function') {
+                            await saveWastePaymentDB(payment);
+                        }
+                    }
                 }
 
                 // อัปเดตใน statePayments ในหน่วยความจำ
@@ -316,6 +364,7 @@ async function autoSaveReceiptToDrive(payment) {
                         if (mIdx >= 0) {
                             memList[mIdx].receipt_url = receiptUrl;
                             if (slipUrl) memList[mIdx].slip_url = slipUrl;
+                            if (elaasUrl) memList[mIdx].elaas_receipt_url = elaasUrl;
                         }
                     }
                 }
@@ -327,11 +376,12 @@ async function autoSaveReceiptToDrive(payment) {
                     if (idx >= 0) {
                         payments[idx].receipt_url = receiptUrl;
                         if (slipUrl) payments[idx].slip_url = slipUrl;
+                        if (elaasUrl) payments[idx].elaas_receipt_url = elaasUrl;
                         localStorage.setItem('waste_payments', JSON.stringify(payments));
                     }
                 } catch (e) {}
 
-                return { receiptUrl, slipUrl };
+                return { receiptUrl, slipUrl, elaasUrl };
             } else {
                 var errMsg1 = result.error || 'Apps Script returned success: false';
                 console.warn('❌ อัปโหลด Drive ล้มเหลว:', errMsg1);
@@ -341,11 +391,51 @@ async function autoSaveReceiptToDrive(payment) {
             console.warn('❌ อัปโหลด Drive error:', err.message);
             return { error: err.message };
         } finally {
+            delete payment._elaasFileData;
             delete payment._driveUploadPromise;
         }
     })();
 
     return payment._driveUploadPromise;
+}
+
+// === อัปโหลดไฟล์ใบเสร็จ E-Laas ย้อนหลังเข้า Google Drive ===
+async function uploadSingleElaasFileToDrive(payment, elaasFileData) {
+    if (!payment || !elaasFileData || !elaasFileData.base64) return null;
+    if (!GOOGLE_APPS_SCRIPT_URL) {
+        return elaasFileData.dataUrl || null;
+    }
+
+    var baseName = (payment.elaas_receipt_no || payment.receipt_no || payment.id).replace(/[\/\\]/g, '-');
+    var settings = JSON.parse(localStorage.getItem('waste_settings') || '{}');
+    var orgPrefix = settings.org_name ? settings.org_name.replace(/\s+/g, '_') : 'Org';
+    var extMatch = (elaasFileData.name || '').match(/\.[a-zA-Z0-9]+$/);
+    var ext = extMatch ? extMatch[0] : (elaasFileData.mimeType === 'application/pdf' ? '.pdf' : '.jpg');
+
+    try {
+        var response = await fetch(GOOGLE_APPS_SCRIPT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain' },
+            body: JSON.stringify({
+                files: [
+                    {
+                        key: 'elaas',
+                        name: orgPrefix + '_ELaas_' + baseName + '_' + Date.now().toString().slice(-4) + ext,
+                        mimeType: elaasFileData.mimeType || 'application/pdf',
+                        base64: elaasFileData.base64
+                    }
+                ]
+            })
+        });
+
+        var result = await response.json();
+        if (result && result.success && result.urls && result.urls.elaas) {
+            return result.urls.elaas;
+        }
+    } catch (err) {
+        console.warn('uploadSingleElaasFileToDrive error:', err);
+    }
+    return elaasFileData.dataUrl || null;
 }
 
 // === ดาวน์โหลดใบเสร็จ + เปิด Drive folder (manual) ===

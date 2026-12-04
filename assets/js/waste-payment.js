@@ -55,7 +55,12 @@ function getPaymentNoteText(payment) {
     if (!payment) return '';
     if (payment.note) return String(payment.note).trim();
     if (payment.status === 'completed' && payment.reject_reason) {
-        return String(payment.reject_reason).trim();
+        const raw = String(payment.reject_reason).trim();
+        if (raw.startsWith('ELAAS::')) {
+            const parts = raw.substring(7).split('||NOTE::');
+            return parts[1] ? parts[1].trim() : '';
+        }
+        return raw;
     }
     return '';
 }
@@ -113,7 +118,11 @@ async function printReceiptA4(payment) {
             <p style="margin:0;font-size:11px;color:#9ca3af">${orgAddress} ${orgPhone}</p>
         </div>
         <div class="info-grid">
-            <div class="info-item"><div class="info-label">เลขที่ใบเสร็จ</div><div class="info-value">${payment.receipt_no}</div></div>
+            <div class="info-item">
+                <div class="info-label">เลขที่ใบเสร็จจากระบบ</div>
+                <div class="info-value">${payment.receipt_no}</div>
+                ${payment.elaas_receipt_no ? `<div style="font-size:12px;color:#1a56db;font-weight:600;margin-top:2px;">เลขที่ใบเสร็จ (E-Laas): ${payment.elaas_receipt_no}</div>` : ''}
+            </div>
             <div class="info-item"><div class="info-label">วันที่</div><div class="info-value">${formatThaiDateFull(payment.date)}</div></div>
             <div class="info-item">
                 <div class="info-label">ชื่อผู้ชำระ</div>
@@ -226,7 +235,8 @@ async function printReceiptSlip(payment) {
         <button class="btn btn-print" onclick="window.print()">พิมพ์อีกครั้ง</button>
     </div>
     <div class="center">${orgLogo}<h3>ใบเสร็จค่าขยะมูลฝอย</h3><p style="margin:5px 0;font-size:16px">${orgName}</p></div><hr>
-    <div class="row"><span>เลขที่:</span><span>${payment.receipt_no}</span></div>
+    <div class="row"><span>เลขที่ใบเสร็จจากระบบ:</span><span>${payment.receipt_no}</span></div>
+    ${payment.elaas_receipt_no ? `<div class="row"><span>เลขที่ใบเสร็จจาก E-Laas:</span><span>${payment.elaas_receipt_no}</span></div>` : ''}
     <div class="row"><span>วันที่:</span><span>${dateFormatted}</span></div><hr>
     <div class="row"><span>ชื่อ:</span><span>${payment.customer_name}</span></div>
     ${noteText ? `<div class="row" style="font-size:15px;color:#4b5563;"><span>หมายเหตุ:</span><span>${noteText}</span></div>` : ''}
@@ -250,7 +260,7 @@ async function printReceiptSlip(payment) {
 // ============================================
 // WALK-IN PAYMENT PROCESSING (Async + Supabase)
 // ============================================
-async function processWalkInPayment(customerId, selectedMonths, method, staffName, customReceiptNo, payDate = null, note = '') {
+async function processWalkInPayment(customerId, selectedMonths, method, staffName, customReceiptNo, payDate = null, note = '', elaasReceiptNo = '', elaasFileData = null) {
     const customers = getWasteCustomers();
     const customer = customers.find(c => c.id === customerId);
     if (!customer) return null;
@@ -267,6 +277,8 @@ async function processWalkInPayment(customerId, selectedMonths, method, staffNam
     const payment = {
         id: 'PAY' + Date.now().toString().slice(-6),
         receipt_no: receiptNo,
+        elaas_receipt_no: elaasReceiptNo ? String(elaasReceiptNo).trim() : null,
+        elaas_receipt_url: typeof elaasFileData === 'string' ? elaasFileData : null,
         customer_id: customerId,
         customer_name: customer.name,
         house_no: customer.house_no + ' ม.' + customer.moo,
@@ -281,6 +293,10 @@ async function processWalkInPayment(customerId, selectedMonths, method, staffNam
         source: 'walk-in',
         note: note || ''
     };
+
+    if (elaasFileData && typeof elaasFileData === 'object') {
+        payment._elaasFileData = elaasFileData;
+    }
 
     // Save payment to Supabase + localStorage
     try {
@@ -314,7 +330,7 @@ async function processWalkInPayment(customerId, selectedMonths, method, staffNam
             module_key: 'waste-payments',
             target_id: payment.receipt_no || payment.id,
             target_name: `${payment.customer_name || '-'} (${payment.house_no || '-'})`,
-            detail: `ออกใบเสร็จรับเงินเลขที่ ${payment.receipt_no} ให้ "${payment.customer_name}" (${payment.house_no}) ยอดเงิน ฿${formatMoneyDecimal(payment.amount)} ช่องทาง: ${payment.method} เดือน: ${selectedLabels.join(', ')}${payment.note ? ` หมายเหตุ: ${payment.note}` : ''}`,
+            detail: `ออกใบเสร็จรับเงินเลขที่ ${payment.receipt_no}${payment.elaas_receipt_no ? ` (E-Laas: ${payment.elaas_receipt_no})` : ''}${elaasFileData ? ' [แนบไฟล์ E-Laas]' : ''} ให้ "${payment.customer_name}" (${payment.house_no}) ยอดเงิน ฿${formatMoneyDecimal(payment.amount)} ช่องทาง: ${payment.method} เดือน: ${selectedLabels.join(', ')}${payment.note ? ` หมายเหตุ: ${payment.note}` : ''}`,
             actor_name: staffName || undefined
         });
     }
@@ -331,42 +347,61 @@ async function processExemptPayment(customerId, selectedMonths, reason, staffNam
     if (!customer) return null;
 
     const now = new Date();
-    const primaryYear = selectedMonths[0]?.year || new Date().getFullYear().toString();
-    const selectedLabels = selectedMonths.map(m => m.label);
-    const selectedKeys = selectedMonths.map(m => m.key);
-    
-    const exemption = {
-        id: 'EX' + Date.now().toString().slice(-6),
-        customer_id: customerId,
-        customer_name: customer.name,
-        house_no: customer.house_no + ' ม.' + customer.moo,
-        months_exempted: selectedLabels,
-        month_keys: selectedKeys,
-        fiscal_year: primaryYear,
-        reject_reason: reason,
-        date: now.toISOString().split('T')[0],
-        time: now.toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit'}),
-        status: 'exempted',
-        staff: staffName
-    };
+    const byYear = {};
+    selectedMonths.forEach(m => {
+        const yr = String(m.year || (typeof selectedYear !== 'undefined' ? selectedYear : now.getFullYear()));
+        if (!byYear[yr]) byYear[yr] = [];
+        byYear[yr].push(m);
+    });
 
-    await saveWasteExemptionDB(exemption);
+    let lastExemption = null;
+    const years = Object.keys(byYear);
+    for (let i = 0; i < years.length; i++) {
+        const yr = years[i];
+        const list = byYear[yr];
+        const selectedLabels = list.map(m => m.label);
+        const selectedKeys = list.map(m => m.key);
 
-    for (const key of selectedKeys) {
-        // Attempt to save to monthly status DB, though we now also rely on local merging.
-        await saveMonthlyStatusDB(customerId, selectedYear, key, 'exempted', exemption.id);
+        const exemption = {
+            id: 'EX' + Date.now().toString().slice(-6) + (i > 0 ? i : ''),
+            customer_id: customerId,
+            customer_name: customer.name,
+            house_no: customer.house_no + ' ม.' + customer.moo,
+            months_exempted: selectedLabels,
+            month_keys: selectedKeys,
+            fiscal_year: yr,
+            reject_reason: reason,
+            date: now.toISOString().split('T')[0],
+            time: now.toLocaleTimeString('th-TH', {hour:'2-digit', minute:'2-digit'}),
+            status: 'exempted',
+            staff: staffName
+        };
+
+        await saveWasteExemptionDB(exemption);
+
+        for (const key of selectedKeys) {
+            await saveMonthlyStatusDB(customerId, yr, key, 'exempted', exemption.id);
+        }
+        lastExemption = exemption;
     }
 
-    return exemption;
+    if (typeof syncCustomerRealtimeData === 'function') {
+        await syncCustomerRealtimeData(customerId);
+    }
+
+    return lastExemption;
 }
 
 async function exemptPayment() {
     if (!selectedCustomer) return;
+    const ms = typeof getMonthlyStatus === 'function' ? getMonthlyStatus() : {};
+    const custMs = ms[selectedCustomer.id] || {};
+
     let selectedVals = [];
     if (typeof selectedWalkInMonths !== 'undefined' && Object.keys(selectedWalkInMonths).length > 0) {
         selectedVals = Object.values(selectedWalkInMonths);
     } else {
-        const checkboxes = Array.from(document.querySelectorAll('#monthCheckboxes input:checked'));
+        const checkboxes = Array.from(document.querySelectorAll('#monthCheckboxes input:checked:not(:disabled)'));
         selectedVals = checkboxes.map(cb => ({
             key: cb.getAttribute('data-key'),
             year: cb.getAttribute('data-year') || selectedYear,
@@ -374,6 +409,12 @@ async function exemptPayment() {
             label: cb.value
         }));
     }
+
+    // Filter out any already paid or exempted months
+    selectedVals = selectedVals.filter(m => {
+        const st = (custMs[m.year] || {})[m.key];
+        return st !== 'paid' && st !== 'exempted';
+    });
     
     if (!selectedVals.length) { Swal.fire('กรุณาเลือกเดือน','เลือกอย่างน้อย 1 เดือน','warning'); return; }
     
@@ -409,10 +450,15 @@ async function exemptPayment() {
         Swal.fire({title: 'กำลังบันทึกข้อมูล...', allowOutsideClick: false, didOpen: () => Swal.showLoading()});
         const payment = await processExemptPayment(selectedCustomer.id, selectedVals, r.value, staffName);
         
+        // ล้างรายการเดือนที่เลือกค้างไว้ทันที เพื่อไม่ให้นำเดือนที่ยกเว้นไปแล้วมาคิดเงินซ้ำ
+        if (typeof selectedWalkInMonths !== 'undefined') {
+            selectedWalkInMonths = {};
+        }
+
         Swal.close();
         if (payment) {
             Swal.fire({title:'บันทึกสำเร็จ!',text:'ทำรายการยกเว้นชำระเรียบร้อยแล้ว',icon:'success'});
-            selectCustomer(selectedCustomer.id, selectedYear);
+            selectCustomer(selectedCustomer.id, selectedYear, true);
             if (typeof refreshOnlinePayments === 'function') refreshOnlinePayments();
         }
     }

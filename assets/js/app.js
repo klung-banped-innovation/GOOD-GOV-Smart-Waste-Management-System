@@ -38,8 +38,9 @@ const NAV_ITEMS = [
     { href: 'waste-invoices.html', icon: 'fa-solid fa-file-invoice', label: 'ใบแจ้งหนี้ค่าขยะ', key: 'waste-invoices', depts: ['กองคลัง'], parent: 'waste-dashboard' },
     { href: 'waste-debtors.html', icon: 'fa-solid fa-user-clock', label: 'ลูกหนี้ค้างชำระ', key: 'waste-debtors', depts: ['กองคลัง'], parent: 'waste-dashboard' },
     { href: 'waste-map.html', icon: 'fa-solid fa-map-location-dot', label: 'แผนที่ลูกค้า', key: 'waste-map', depts: ['กองคลัง'], parent: 'waste-dashboard' },
+    { href: 'waste-house-locations.html', icon: 'fa-solid fa-location-crosshairs', label: 'ทะเบียนตำแหน่งบ้านเลขที่', key: 'waste-house-locations', depts: ['กองคลัง'], parent: 'waste-dashboard' },
     { href: 'waste-staff.html', icon: 'fa-solid fa-users-gear', label: 'เจ้าหน้าที่รับชำระ', key: 'waste-staff', depts: ['กองคลัง'], parent: 'waste-dashboard' },
-    { href: 'waste-register-request.html', icon: 'fa-solid fa-user-plus', label: 'คำขอขึ้นทะเบียน', key: 'waste-register-request', depts: ['กองคลัง'], parent: 'waste-dashboard' },
+    { href: 'waste-register-request.html', icon: 'fa-solid fa-user-plus', label: 'คำขอขึ้นทะเบียน', key: 'waste-register-request', depts: ['กองคลัง', 'กองสาธารณสุขฯ'], parent: 'waste-dashboard' },
     { href: 'waste-cancel-request.html', icon: 'fa-solid fa-user-minus', label: 'คำขอยกเลิกบริการ', key: 'waste-cancel-request', depts: ['กองคลัง'], parent: 'waste-dashboard' },
     { href: 'waste-excel-import.html', icon: 'fa-solid fa-file-excel', label: 'Smart Excel Import', key: 'waste-excel-import', depts: ['กองคลัง'], parent: 'waste-dashboard' },
     { href: 'waste-logs.html', icon: 'fa-solid fa-clock-rotate-left', label: 'LOG ประวัติการใช้งาน', key: 'waste-logs', depts: ['กองคลัง'], parent: 'waste-dashboard' },
@@ -146,6 +147,22 @@ function getUserWasteMenuPermission(menuKey) {
     return 'edit';
 }
 
+function deptMatchesNav(navDepts, userDept) {
+    if (!Array.isArray(navDepts) || navDepts.length === 0) return false;
+    if (navDepts.includes('ALL')) return true;
+    const u = String(userDept || '').trim();
+    if (!u) return false;
+    if (navDepts.includes(u)) return true;
+    if (u.includes('สาธารณสุข') && navDepts.some(d => String(d).includes('สาธารณสุข'))) return true;
+    if (u.includes('คลัง') && navDepts.some(d => String(d).includes('คลัง'))) return true;
+    if (u.includes('สำนักปลัด') && navDepts.some(d => String(d).includes('สำนักปลัด'))) return true;
+    if (u.includes('สวัสดิการ') && navDepts.some(d => String(d).includes('สวัสดิการ'))) return true;
+    if (u.includes('ยุทธศาสตร์') && navDepts.some(d => String(d).includes('ยุทธศาสตร์'))) return true;
+    if (u.includes('ช่าง') && navDepts.some(d => String(d).includes('ช่าง'))) return true;
+    if (u.includes('การศึกษา') && navDepts.some(d => String(d).includes('การศึกษา'))) return true;
+    return false;
+}
+
 function buildSidebar(activeKey) {
     const sidebar = document.getElementById('sidebar');
     if (!sidebar) return;
@@ -167,6 +184,7 @@ function buildSidebar(activeKey) {
 
     const userRole = (user.role || '').toLowerCase();
     const userDept = user.dept || '';
+    const isPublicHealthUser = String(userDept).includes('สาธารณสุข');
 
     const filteredNav = NAV_ITEMS.filter(item => {
         if (String(item.key).startsWith('waste-')) {
@@ -174,8 +192,7 @@ function buildSidebar(activeKey) {
             if (perm === 'none') return false;
         }
         if (userRole === 'super admin') return true;
-        if (item.depts && item.depts.includes('ALL')) return true;
-        return item.depts && item.depts.includes(userDept);
+        return deptMatchesNav(item.depts, userDept);
     });
 
     // Find if current activeKey has a parent
@@ -201,6 +218,11 @@ function buildSidebar(activeKey) {
                 // Determine level based on parent
                 let level = 1;
                 let currentParent = item.parent;
+                // สำหรับเจ้าหน้าที่กองสาธารณสุข ให้แสดงเมนู "คำขอขึ้นทะเบียน" (ขยะ) ระดับ 1 เสมอเพื่อให้เข้าถึงได้ทันที
+                if (isPublicHealthUser && item.key === 'waste-register-request') {
+                    level = 1;
+                    currentParent = null;
+                }
                 while (currentParent) {
                     level++;
                     const parentItem = NAV_ITEMS.find(i => i.key === currentParent);
@@ -668,16 +690,16 @@ document.addEventListener('DOMContentLoaded', function () {
 
         // ถ้าเป็นหน้าที่มีการจำกัดกอง (และไม่ใช่ Super Admin)
         if (currentNavItem && userRole !== 'super admin') {
-            if (!currentNavItem.depts.includes('ALL') && !currentNavItem.depts.includes(userDept)) {
+            if (!deptMatchesNav(currentNavItem.depts, userDept)) {
                 alert('ขออภัย คุณไม่มีสิทธิ์เข้าใช้งานในส่วนงานนี้');
                 let fallback = 'index.html';
-                if (userDept === 'กองคลัง') fallback = 'finance.html';
-                else if (userDept === 'กองช่าง') fallback = 'publicworks.html';
-                else if (userDept === 'กองการศึกษา') fallback = 'education.html';
-                else if (userDept === 'กองสาธารณสุขฯ') fallback = 'health.html';
-                else if (userDept === 'สำนักปลัด') fallback = 'secretary.html';
-                else if (userDept === 'กองสวัสดิการฯ') fallback = 'welfare.html';
-                else if (userDept === 'กองยุทธศาสตร์ฯ') fallback = 'planning.html';
+                if (String(userDept).includes('คลัง')) fallback = 'finance.html';
+                else if (String(userDept).includes('ช่าง')) fallback = 'publicworks.html';
+                else if (String(userDept).includes('การศึกษา')) fallback = 'education.html';
+                else if (String(userDept).includes('สาธารณสุข')) fallback = 'waste-register-request.html';
+                else if (String(userDept).includes('สำนักปลัด')) fallback = 'secretary.html';
+                else if (String(userDept).includes('สวัสดิการ')) fallback = 'welfare.html';
+                else if (String(userDept).includes('ยุทธศาสตร์')) fallback = 'planning.html';
                 window.location.href = fallback;
                 return;
             }
