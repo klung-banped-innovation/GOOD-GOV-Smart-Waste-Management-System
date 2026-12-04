@@ -978,40 +978,52 @@
                 }
 
                 // Redirect ตามบทบาทหรือกอง (ตรวจสอบสิทธิ์เมนูแรกที่เข้าได้สำหรับระบบขยะ)
+                const orderedWastePages = [
+                    { key: 'waste-dashboard', href: 'waste-dashboard.html' },
+                    { key: 'waste-customers', href: 'waste-customers.html' },
+                    { key: 'waste-payments', href: 'waste-payments.html' },
+                    { key: 'waste-reports', href: 'waste-reports.html' },
+                    { key: 'waste-kor3', href: 'waste-kor3.html' },
+                    { key: 'waste-invoices', href: 'waste-invoices.html' },
+                    { key: 'waste-debtors', href: 'waste-debtors.html' },
+                    { key: 'waste-map', href: 'waste-map.html' },
+                    { key: 'waste-house-locations', href: 'waste-house-locations.html' },
+                    { key: 'waste-staff', href: 'waste-staff.html' },
+                    { key: 'waste-register-request', href: 'waste-register-request.html' },
+                    { key: 'waste-cancel-request', href: 'waste-cancel-request.html' },
+                    { key: 'waste-excel-import', href: 'waste-excel-import.html' },
+                    { key: 'waste-logs', href: 'waste-logs.html' },
+                    { key: 'waste-settings', href: 'waste-settings.html' }
+                ];
+                const pickAllowedWasteHref = (preferredKey, fallbackHref) => {
+                    const isWasteAdmin = String(wasteRole || '').toLowerCase() === 'admin';
+                    if (isWasteAdmin) {
+                        const pref = orderedWastePages.find(p => p.key === preferredKey);
+                        return pref ? pref.href : 'waste-dashboard.html';
+                    }
+                    if (wastePermissions && Object.keys(wastePermissions).length > 0) {
+                        if (preferredKey && wastePermissions[preferredKey] && wastePermissions[preferredKey] !== 'none') {
+                            const pref = orderedWastePages.find(p => p.key === preferredKey);
+                            if (pref) return pref.href;
+                        }
+                        const firstAllowed = orderedWastePages.find(p => wastePermissions[p.key] && wastePermissions[p.key] !== 'none');
+                        return firstAllowed ? firstAllowed.href : fallbackHref;
+                    }
+                    return fallbackHref;
+                };
+
                 if (data.role === 'Super Admin') {
                     window.location.href = 'dashboard.html';
                 } else if (String(data.department || '').includes('คลัง')) {
                     const isWasteAdmin = String(wasteRole || '').toLowerCase() === 'admin' ||
                         (!wasteRole && (String(data.role || '').toLowerCase() === 'department head' || String(data.role || '').toLowerCase() === 'admin'));
-                    let targetWastePage = 'waste-dashboard.html';
-                    if (!isWasteAdmin && wastePermissions && Object.keys(wastePermissions).length > 0) {
-                        const orderedWastePages = [
-                            { key: 'waste-dashboard', href: 'waste-dashboard.html' },
-                            { key: 'waste-customers', href: 'waste-customers.html' },
-                            { key: 'waste-payments', href: 'waste-payments.html' },
-                            { key: 'waste-reports', href: 'waste-reports.html' },
-                            { key: 'waste-kor3', href: 'waste-kor3.html' },
-                            { key: 'waste-invoices', href: 'waste-invoices.html' },
-                            { key: 'waste-debtors', href: 'waste-debtors.html' },
-                            { key: 'waste-map', href: 'waste-map.html' },
-                            { key: 'waste-house-locations', href: 'waste-house-locations.html' },
-                            { key: 'waste-staff', href: 'waste-staff.html' },
-                            { key: 'waste-register-request', href: 'waste-register-request.html' },
-                            { key: 'waste-cancel-request', href: 'waste-cancel-request.html' },
-                            { key: 'waste-excel-import', href: 'waste-excel-import.html' },
-                            { key: 'waste-logs', href: 'waste-logs.html' },
-                            { key: 'waste-settings', href: 'waste-settings.html' }
-                        ];
-                        const firstAllowed = orderedWastePages.find(p => wastePermissions[p.key] && wastePermissions[p.key] !== 'none');
-                        targetWastePage = firstAllowed ? firstAllowed.href : 'finance.html';
-                    }
-                    window.location.href = targetWastePage;
+                    window.location.href = isWasteAdmin ? 'waste-dashboard.html' : pickAllowedWasteHref('waste-dashboard', 'finance.html');
                 } else if (String(data.department || '').includes('สาธารณสุข')) {
-                    window.location.href = wasteStaffRec ? 'waste-register-request.html' : 'health.html';
+                    window.location.href = wasteStaffRec ? pickAllowedWasteHref('waste-register-request', 'health.html') : 'health.html';
                 } else if (String(data.department || '').includes('ช่าง')) {
-                    window.location.href = 'publicworks.html';
+                    window.location.href = wasteStaffRec ? pickAllowedWasteHref('waste-dashboard', 'publicworks.html') : 'publicworks.html';
                 } else {
-                    window.location.href = 'dashboard.html';
+                    window.location.href = wasteStaffRec ? pickAllowedWasteHref('waste-dashboard', 'dashboard.html') : 'dashboard.html';
                 }
 
             } catch (err) {
