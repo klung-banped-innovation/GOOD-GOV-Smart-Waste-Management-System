@@ -175,7 +175,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="assets/js/supabase-client.js"></script>
     <script src="assets/js/app.js?v=20261113"></script>
-    <script src="assets/js/waste.js?v=1000"></script>
+    <script src="assets/js/waste.js?v=1001"></script>
     <script src="assets/js/waste-payment.js?v=1000"></script>
     <script src="assets/js/waste-receipt.js?v=1000"></script>
     <script src="assets/js/responsive.js"></script>
@@ -1027,6 +1027,35 @@ function readFileAsDataURL(file) {
     });
 }
 
+async function refreshSwalReceiptNo(btn) {
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+    }
+    try {
+        const newNo = typeof generateReceiptNumberAsync === 'function'
+            ? await generateReceiptNumberAsync()
+            : generateReceiptNumber();
+        const inputEl = document.getElementById('swalReceiptNo');
+        if (inputEl && newNo) {
+            inputEl.value = newNo;
+        }
+        if (typeof Swal !== 'undefined' && typeof Swal.resetValidationMessage === 'function') {
+            Swal.resetValidationMessage();
+        }
+    } catch (err) {
+        console.error('Error refreshing receipt number:', err);
+        if (typeof Swal !== 'undefined' && typeof Swal.showValidationMessage === 'function') {
+            Swal.showValidationMessage('ไม่สามารถดึงเลขใบเสร็จล่าสุดจากฐานข้อมูลได้ กรุณาลองใหม่อีกครั้ง');
+        }
+    } finally {
+        if (btn) {
+            btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i> ดึงเลขใหม่';
+            btn.disabled = false;
+        }
+    }
+}
+
 async function submitWalkIn() {
     if (!selectedCustomer) return;
 
@@ -1089,18 +1118,7 @@ async function submitWalkIn() {
                 <label class="form-label fw-bold mb-1">เลขที่ใบเสร็จจากระบบ <span class="text-danger">*</span></label>
                 <div class="input-group">
                     <input type="text" id="swalReceiptNo" class="form-control" value="${autoReceiptNo}">
-                    <button class="btn btn-outline-secondary" type="button" onclick="
-                        const btn = this;
-                        btn.disabled = true;
-                        btn.innerHTML = '<span class=\\'spinner-border spinner-border-sm\\'></span>';
-                        if(typeof generateReceiptNumberAsync === 'function') {
-                            generateReceiptNumberAsync().then(num => {
-                                document.getElementById('swalReceiptNo').value = num;
-                                btn.innerHTML = '<i class=\\'bi bi-arrow-clockwise\\'></i> ดึงเลขใหม่';
-                                btn.disabled = false;
-                            });
-                        }
-                    "><i class="bi bi-arrow-clockwise"></i> ดึงเลขใหม่</button>
+                    <button class="btn btn-outline-secondary" type="button" onclick="refreshSwalReceiptNo(this)"><i class="bi bi-arrow-clockwise"></i> ดึงเลขใหม่</button>
                 </div>
                 <small class="text-muted">ระบบจะอัปเดตเลขใบเสร็จล่าสุดให้อัตโนมัติ ป้องกันการซ้ำซ้อน</small>
             </div>
@@ -1120,25 +1138,28 @@ async function submitWalkIn() {
                 return false;
             }
             
-            // ตรวจสอบใบเสร็จซ้ำจาก Server เป็นหลัก
+            // ตรวจสอบใบเสร็จซ้ำจาก Server เป็นหลัก (ตรวจทุกรายการในฐานข้อมูลเพราะ receipt_no เป็น UNIQUE)
             let isDuplicate = false;
             if (typeof supabaseClient !== 'undefined' && supabaseClient) {
-                const { data } = await supabaseClient
+                const { data, error: dupCheckErr } = await supabaseClient
                     .from('waste_payments')
-                    .select('id')
+                    .select('id, status')
                     .eq('receipt_no', inputNo)
-                    .neq('status', 'cancelled');
+                    .limit(1);
+                if (dupCheckErr) {
+                    console.error('Error checking duplicate receipt:', dupCheckErr);
+                }
                 if (data && data.length > 0) isDuplicate = true;
             } else {
                 const payments = getWastePayments();
-                isDuplicate = payments.some(p => p.receipt_no === inputNo && p.status !== 'cancelled');
+                isDuplicate = payments.some(p => p.receipt_no === inputNo);
             }
 
             if (isDuplicate) {
                 if (typeof generateReceiptNumberAsync === 'function') {
                     const newNo = await generateReceiptNumberAsync();
                     document.getElementById('swalReceiptNo').value = newNo;
-                    Swal.showValidationMessage(`เลขใบเสร็จถูกใช้ไปแล้วโดยผู้ใช้อื่น ระบบดึงเลขใหม่เป็น ${newNo} กรุณากด "ออกใบเสร็จ" อีกครั้ง`);
+                    Swal.showValidationMessage(`เลขใบเสร็จ ${inputNo} ถูกใช้ไปแล้ว ระบบดึงเลขใหม่เป็น ${newNo} กรุณากด "ออกใบเสร็จ" อีกครั้ง`);
                 } else {
                     Swal.showValidationMessage('เลขที่ใบเสร็จนี้ถูกใช้ไปแล้ว!');
                 }
