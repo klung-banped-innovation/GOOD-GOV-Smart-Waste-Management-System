@@ -1949,45 +1949,129 @@ async function generateReceiptNumberAsync() {
     const now = new Date();
     // คำนวณปีงบประมาณ: ต.ค.-ก.ย. → ถ้าเดือน >= 10 ถือเป็นปีงบประมาณถัดไป
     const fiscalYear = String(now.getMonth() >= 9 ? now.getFullYear() + 543 + 1 : now.getFullYear() + 543);
-    
+    const suffix = '/' + fiscalYear;
+    const formatReceiptNo = (num) => `REC-${String(num).padStart(5, '0')}/${fiscalYear}`;
+    const extractReceiptSeq = (receiptNo) => {
+        if (!receiptNo) return 0;
+        const match = String(receiptNo).trim().match(/REC-(\d+)\/\d{4}/i);
+        if (!match || !match[1]) return 0;
+        const num = parseInt(match[1], 10);
+        return isNaN(num) ? 0 : num;
+    };
+
     let maxNumber = 0;
-    
+
     if (typeof supabaseClient !== 'undefined' && supabaseClient) {
+        const usedNumbers = new Set();
         try {
-            // ดึงข้อมูลใบเสร็จล่าสุดของปีงบประมาณนี้จากเซิร์ฟเวอร์โดยตรง เพื่อความถูกต้องและไม่ให้ซ้ำ
-            const { data, error } = await supabaseClient
+            // ดึงเลขที่ใบเสร็จทั้งหมดของปีงบประมาณนี้จากฐานข้อมูลโดยตรง (รองรับเกิน 1,000 แถวของ Supabase/PostgREST)
+            const pageSize = 1000;
+            const firstPage = await supabaseClient
                 .from('waste_payments')
-                .select('receipt_no')
-                .like('receipt_no', '%/' + fiscalYear);
-                
-            if (!error && data && data.length > 0) {
-                data.forEach(p => {
-                    if (p.receipt_no) {
-                        const match = p.receipt_no.match(/REC-(\d+)\/\d{4}/);
-                        if (match && match[1]) {
-                            const num = parseInt(match[1], 10);
-                            if (num > maxNumber) maxNumber = num;
-                        }
+                .select('receipt_no', { count: 'exact' })
+                .like('receipt_no', '%' + suffix)
+                .order('receipt_no', { ascending: false })
+                .order('id', { ascending: true })
+                .range(0, pageSize - 1);
+
+            if (firstPage.error) {
+                throw firstPage.error;
+            }
+
+            let allRows = Array.isArray(firstPage.data) ? firstPage.data.slice() : [];
+            const totalCount = typeof firstPage.count === 'number' ? firstPage.count : allRows.length;
+
+            if (totalCount > pageSize) {
+                const promises = [];
+                for (let from = pageSize; from < totalCount; from += pageSize) {
+                    promises.push(
+                        supabaseClient
+                            .from('waste_payments')
+                            .select('receipt_no')
+                            .like('receipt_no', '%' + suffix)
+                            .order('receipt_no', { ascending: false })
+                            .order('id', { ascending: true })
+                            .range(from, from + pageSize - 1)
+                    );
+                }
+                const results = await Promise.all(promises);
+                for (const res of results) {
+                    if (res.error) throw res.error;
+                    if (Array.isArray(res.data)) {
+                        allRows = allRows.concat(res.data);
+                    }
+                }
+            }
+
+            allRows.forEach(p => {
+                if (!p || !p.receipt_no) return;
+                const rawNo = String(p.receipt_no).trim();
+                usedNumbers.add(rawNo);
+                const num = extractReceiptSeq(rawNo);
+                if (num > maxNumber) maxNumber = num;
+            });
+
+            // ยืนยันกับฐานข้อมูลจริงว่าเลขที่สร้างใหม่ยังไม่ถูกใช้งาน (ป้องกัน Race condition / Concurrent inserts)
+            let counter = maxNumber + 1;
+            for (let attempt = 0; attempt < 20; attempt++) {
+                const candidate = formatReceiptNo(counter);
+                if (usedNumbers.has(candidate)) {
+                    counter++;
+                    continue;
+                }
+                const { data: dupCheck, error: dupErr } = await supabaseClient
+                    .from('waste_payments')
+                    .select('id')
+                    .eq('receipt_no', candidate)
+                    .limit(1);
+
+                if (dupErr || !dupCheck || dupCheck.length === 0) {
+                    return candidate;
+                }
+
+                // พบเลขซ้ำจากรายการที่เพิ่งบันทึกเข้ามาใหม่: ดึงรายการล่าสุดเพื่อกระโดดข้ามทันที
+                usedNumbers.add(candidate);
+                const { data: latestRows } = await supabaseClient
+                    .from('waste_payments')
+                    .select('receipt_no')
+                    .like('receipt_no', '%' + suffix)
+                    .order('receipt_no', { ascending: false })
+                    .limit(20);
+                if (Array.isArray(latestRows)) {
+                    latestRows.forEach(r => {
+                        if (!r || !r.receipt_no) return;
+                        const raw = String(r.receipt_no).trim();
+                        usedNumbers.add(raw);
+                        const num = extractReceiptSeq(raw);
+                        if (num >= counter) counter = num;
+                    });
+                }
+                counter++;
+            }
+
+            return formatReceiptNo(counter);
+        } catch (err) {
+            console.error('Error fetching latest receipt from server', err);
+            // Fallback ใช้ข้อมูลที่มีอยู่ล่าสุดในหน่วยความจำ เพื่อไม่ให้รีเซ็ตกลับเป็น REC-00001
+            const fallbackPayments = getWastePayments();
+            if (Array.isArray(fallbackPayments)) {
+                fallbackPayments.forEach(p => {
+                    if (p && p.receipt_no && String(p.receipt_no).endsWith(suffix)) {
+                        const num = extractReceiptSeq(p.receipt_no);
+                        if (num > maxNumber) maxNumber = num;
                     }
                 });
             }
-        } catch (err) {
-            console.error('Error fetching latest receipt from server', err);
         }
-        
-        let counter = maxNumber + 1;
-        // ไม่ต้องบันทึกลง localStorage เมื่อใช้ฐานข้อมูล เพื่อให้อ่านจากฐานข้อมูลเสมอ ป้องกันเลขซ้ำจาก cache (Race condition / Quota)
-        return `REC-${String(counter).padStart(5,'0')}/${fiscalYear}`;
+
+        return formatReceiptNo(maxNumber + 1);
     } else {
         // Fallback to local
         const payments = getWastePayments();
         payments.forEach(p => {
-            if (p.receipt_no && p.receipt_no.endsWith('/' + fiscalYear)) {
-                const match = p.receipt_no.match(/REC-(\d+)\/\d{4}/);
-                if (match && match[1]) {
-                    const num = parseInt(match[1], 10);
-                    if (num > maxNumber) maxNumber = num;
-                }
+            if (p.receipt_no && p.receipt_no.endsWith(suffix)) {
+                const num = extractReceiptSeq(p.receipt_no);
+                if (num > maxNumber) maxNumber = num;
             }
         });
         
@@ -1995,7 +2079,7 @@ async function generateReceiptNumberAsync() {
         const counterKey = STORAGE_KEYS.receiptCounter + '_' + fiscalYear;
         try { localStorage.setItem(counterKey, String(counter)); } catch(e) {}
         
-        return `REC-${String(counter).padStart(5,'0')}/${fiscalYear}`;
+        return formatReceiptNo(counter);
     }
 }
 
