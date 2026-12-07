@@ -1043,12 +1043,17 @@
 
             const monthSumsFee = new Array(12).fill(0);
             const monthSumsPaid = new Array(12).fill(0);
+            let grandTotalFee = 0;
+            let grandTotalPaid = 0;
 
             let tbodyHtml = customers.map((c, idx) => {
                 const yearData = (ms[c.id] || {})[year] || {};
+                let rowTotalFee = 0;
+                let rowTotalPaid = 0;
                 let rowHtml = `<tr>
                     <td style="text-align:center;">${idx + 1}</td>
                     <td>${c.name}</td>
+                    <td style="text-align:center;">${c.moo || '-'}</td>
                     <td style="text-align:center;">${c.house_no}</td>`;
                     
                 WASTE_MONTH_KEYS.forEach((mk, i) => {
@@ -1059,21 +1064,29 @@
                     
                     monthSumsFee[i] += monthFee;
                     monthSumsPaid[i] += paidAmt;
+                    rowTotalFee += monthFee;
+                    rowTotalPaid += paidAmt;
                     
                     const paidDisplay = paidAmt > 0 ? paidAmt : '';
                     rowHtml += `<td style="text-align:center;">${monthFee}</td>
                                 <td style="text-align:center;">${paidDisplay}</td>`;
                 });
+                grandTotalFee += rowTotalFee;
+                grandTotalPaid += rowTotalPaid;
+                rowHtml += `<td style="text-align:center; font-weight:bold; background-color:#f8fafc;">${rowTotalFee}</td>
+                            <td style="text-align:center; font-weight:bold; background-color:#f8fafc;">${rowTotalPaid}</td>`;
                 rowHtml += '</tr>';
                 return rowHtml;
             }).join('');
 
             let tfootHtml = `<tr style="font-weight:bold; background-color:#f1f5f9;">
-                <td colspan="3" style="text-align:right; padding-right:10px;">รวมทั้งหมด</td>`;
+                <td colspan="4" style="text-align:right; padding-right:10px;">รวมทั้งหมด</td>`;
             WASTE_MONTH_KEYS.forEach((mk, i) => {
                 tfootHtml += `<td style="text-align:center;">${monthSumsFee[i]}</td>
                               <td style="text-align:center;">${monthSumsPaid[i] > 0 ? monthSumsPaid[i] : ''}</td>`;
             });
+            tfootHtml += `<td style="text-align:center;">${grandTotalFee}</td>
+                          <td style="text-align:center;">${grandTotalPaid}</td>`;
             tfootHtml += '</tr>';
 
             const localSettings = JSON.parse(localStorage.getItem('waste_settings') || '{}');
@@ -1086,16 +1099,16 @@
     <title>พิมพ์ กค.3 ประจำปีงบประมาณ ${year}</title>
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        body { font-family: 'Sarabun', sans-serif; padding: 20px; font-size: 12px; color: #000; background: #fff; }
+        body { font-family: 'Sarabun', sans-serif; padding: 20px; font-size: 11px; color: #000; background: #fff; }
         @media print { 
-            @page { size: A4 landscape; margin: 10mm; } 
+            @page { size: A4 landscape; margin: 8mm; } 
             body { padding: 0; }
             .print-btn { display: none; }
         }
-        h3 { text-align: center; margin-bottom: 20px; font-size: 18px; }
+        h3 { text-align: center; margin-bottom: 14px; font-size: 17px; }
         table { width: 100%; border-collapse: collapse; }
-        th, td { border: 1px solid #000; padding: 4px 6px; }
-        th { background-color: #e2e8f0; font-weight: bold; text-align: center; font-size: 12px; }
+        th, td { border: 1px solid #000; padding: 3px 4px; }
+        th { background-color: #e2e8f0; font-weight: bold; text-align: center; font-size: 11px; }
         .print-btn { position: fixed; top: 10px; right: 10px; padding: 8px 16px; background: #1a56db; color: #fff; border: none; border-radius: 4px; cursor: pointer; font-family: 'Sarabun', sans-serif; }
     </style>
 </head>
@@ -1105,13 +1118,17 @@
     <table>
         <thead>
             <tr>
-                <th rowspan="2" style="width: 40px;">ลำดับ</th>
-                <th rowspan="2" style="min-width: 120px;">ชื่อลูกค้าขยะ</th>
-                <th rowspan="2" style="width: 70px;">บ้านเลขที่</th>
+                <th rowspan="2" style="width: 30px;">ลำดับ</th>
+                <th rowspan="2" style="min-width: 105px;">ชื่อลูกค้าขยะ</th>
+                <th rowspan="2" style="width: 32px;">หมู่</th>
+                <th rowspan="2" style="width: 48px;">บ้านเลขที่</th>
                 ${WASTE_MONTHS.map(m => `<th colspan="2">${m}</th>`).join('')}
+                <th colspan="2">รวม</th>
             </tr>
             <tr>
-                ${WASTE_MONTHS.map(m => `<th style="font-size: 10px; font-weight: normal; background-color: #f8fafc;">ค่าขยะ ${m}</th><th style="font-size: 10px; font-weight: normal; background-color: #f8fafc;">ชำระ ${m}</th>`).join('')}
+                ${WASTE_MONTHS.map(m => `<th style="font-size: 9px; font-weight: normal; background-color: #f8fafc;">ค่าขยะ ${m}</th><th style="font-size: 9px; font-weight: normal; background-color: #f8fafc;">ชำระ ${m}</th>`).join('')}
+                <th style="font-size: 9px; font-weight: bold; background-color: #f1f5f9;">ค่าขยะทั้งหมด</th>
+                <th style="font-size: 9px; font-weight: bold; background-color: #f1f5f9;">จำนวนที่ชำระ</th>
             </tr>
         </thead>
         <tbody>
@@ -1158,26 +1175,34 @@
 
             const monthSumsFee = new Array(12).fill(0);
             const monthSumsPaid = new Array(12).fill(0);
+            let grandTotalFee = 0;
+            let grandTotalPaid = 0;
             
             // Header Row 1
-            const row1 = ["ลำดับ", "ชื่อลูกค้าขยะ", "บ้านเลขที่"];
+            const row1 = ["ลำดับ", "ชื่อลูกค้าขยะ", "หมู่", "บ้านเลขที่"];
             WASTE_MONTHS.forEach(m => {
                 row1.push(m);
                 row1.push(""); // for colspan
             });
+            row1.push("รวม");
+            row1.push(""); // for colspan
             
             // Header Row 2
-            const row2 = ["", "", ""];
+            const row2 = ["", "", "", ""];
             WASTE_MONTHS.forEach(m => {
                 row2.push(`ค่าขยะ ${m}`);
                 row2.push(`ชำระ ${m}`);
             });
+            row2.push("ค่าขยะทั้งหมด");
+            row2.push("จำนวนที่ชำระ");
             
             const dataArray = [row1, row2];
             
             customers.forEach((c, idx) => {
                 const yearData = (ms[c.id] || {})[year] || {};
-                const rowData = [idx + 1, c.name, c.house_no];
+                const rowData = [idx + 1, c.name, c.moo || '', c.house_no];
+                let rowTotalFee = 0;
+                let rowTotalPaid = 0;
                 
                 WASTE_MONTH_KEYS.forEach((mk, i) => {
                     const monthFee = getFeeForMonth(c.id, mk, year);
@@ -1187,19 +1212,27 @@
                     
                     monthSumsFee[i] += monthFee;
                     monthSumsPaid[i] += paidAmt;
+                    rowTotalFee += monthFee;
+                    rowTotalPaid += paidAmt;
                     
                     rowData.push(monthFee);
                     rowData.push(paidAmt > 0 ? paidAmt : "");
                 });
+                grandTotalFee += rowTotalFee;
+                grandTotalPaid += rowTotalPaid;
+                rowData.push(rowTotalFee);
+                rowData.push(rowTotalPaid);
                 dataArray.push(rowData);
             });
             
             // Footer Row
-            const footerRow = ["รวมทั้งหมด", "", ""];
+            const footerRow = ["รวมทั้งหมด", "", "", ""];
             for(let i=0; i<12; i++) {
                 footerRow.push(monthSumsFee[i]);
                 footerRow.push(monthSumsPaid[i] > 0 ? monthSumsPaid[i] : "");
             }
+            footerRow.push(grandTotalFee);
+            footerRow.push(grandTotalPaid);
             dataArray.push(footerRow);
 
             const ws = XLSX.utils.aoa_to_sheet(dataArray);
@@ -1208,17 +1241,20 @@
             ws['!merges'] = [
                 { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } }, // ลำดับ
                 { s: { r: 0, c: 1 }, e: { r: 1, c: 1 } }, // ชื่อลูกค้าขยะ
-                { s: { r: 0, c: 2 }, e: { r: 1, c: 2 } }, // บ้านเลขที่
+                { s: { r: 0, c: 2 }, e: { r: 1, c: 2 } }, // หมู่
+                { s: { r: 0, c: 3 }, e: { r: 1, c: 3 } }, // บ้านเลขที่
             ];
             // Merge months in Row 1
-            let colIdx = 3;
+            let colIdx = 4;
             WASTE_MONTHS.forEach(() => {
                 ws['!merges'].push({ s: { r: 0, c: colIdx }, e: { r: 0, c: colIdx + 1 } });
                 colIdx += 2;
             });
+            // Merge summary column in Row 1
+            ws['!merges'].push({ s: { r: 0, c: colIdx }, e: { r: 0, c: colIdx + 1 } });
             
             // Merge Footer
-            ws['!merges'].push({ s: { r: dataArray.length - 1, c: 0 }, e: { r: dataArray.length - 1, c: 2 } });
+            ws['!merges'].push({ s: { r: dataArray.length - 1, c: 0 }, e: { r: dataArray.length - 1, c: 3 } });
 
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, `กค.3_${year}`);

@@ -889,6 +889,8 @@ function handleImportFile(e) {
             const workbook = XLSX.read(data, {type: 'array'});
             const firstSheetName = workbook.SheetNames[0];
             const worksheet = workbook.Sheets[firstSheetName];
+            const headerRow = XLSX.utils.sheet_to_json(worksheet, { header: 1 })[0] || [];
+            const hasStartDateCol = headerRow.some(h => String(h || '').trim() === 'วันที่เริ่มใช้งาน');
             const json = XLSX.utils.sheet_to_json(worksheet);
             
             if (json.length === 0) {
@@ -930,6 +932,10 @@ function handleImportFile(e) {
                 else if (statusStr === 'ยกเว้น/ไม่ได้เก็บ' || statusStr === 'ยกเว้น' || statusStr === 'exempt') status = 'exempt';
                 else if (statusStr === 'ลบข้อมูลแล้ว' || statusStr === 'deleted') status = 'deleted';
                 
+                const rawStartDate = row["วันที่เริ่มใช้งาน"];
+                const startDateStr = (rawStartDate !== undefined && rawStartDate !== null) ? String(rawStartDate).trim() : '';
+                const parsedStartDate = (startDateStr && startDateStr !== '-') ? startDateStr : null;
+                
                 const existItem = id ? existingMap.get(id) : null;
                 
                 if (existItem) {
@@ -947,7 +953,7 @@ function handleImportFile(e) {
                         phone: row["เบอร์โทร"] !== undefined ? (String(row["เบอร์โทร"]).trim() || null) : (existItem.phone || null),
                         type: row["ประเภทบ้าน"] !== undefined || row["ประเภท"] !== undefined ? (String(row["ประเภทบ้าน"] || row["ประเภท"] || '-').trim()) : (existItem.type || '-'),
                         fee: row["ค่าธรรมเนียม"] !== undefined && row["ค่าธรรมเนียม"] !== '' ? (parseInt(row["ค่าธรรมเนียม"]) || 0) : (Number(existItem.fee) || 0),
-                        start_date: row["วันที่เริ่มใช้งาน"] !== undefined && String(row["วันที่เริ่มใช้งาน"]).trim() !== '' ? String(row["วันที่เริ่มใช้งาน"]).trim() : (existItem.start_date || null),
+                        start_date: hasStartDateCol ? parsedStartDate : (existItem.start_date || null),
                         status: statusStr ? status : (existItem.status || 'active'),
                         lat: row["ละติจูด"] !== undefined && row["ละติจูด"] !== '' ? (parseFloat(row["ละติจูด"]) || null) : (existItem.lat || null),
                         lng: row["ลองจิจูด"] !== undefined && row["ลองจิจูด"] !== '' ? (parseFloat(row["ลองจิจูด"]) || null) : (existItem.lng || null),
@@ -989,7 +995,7 @@ function handleImportFile(e) {
                         phone: row["เบอร์โทร"] ? String(row["เบอร์โทร"]).trim() : null,
                         type: String(row["ประเภทบ้าน"] || row["ประเภท"] || '-').trim(),
                         fee: parseInt(row["ค่าธรรมเนียม"]) || 0,
-                        start_date: row["วันที่เริ่มใช้งาน"] ? String(row["วันที่เริ่มใช้งาน"]).trim() : new Date().toISOString().split('T')[0],
+                        start_date: parsedStartDate,
                         status: status,
                         lat: parseFloat(row["ละติจูด"]) || null,
                         lng: parseFloat(row["ลองจิจูด"]) || null,

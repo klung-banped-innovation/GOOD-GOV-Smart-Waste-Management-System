@@ -358,9 +358,9 @@ function initDefaultInvoiceDatesAndStaff() {
 
     const user = typeof getSessionUser === 'function' ? getSessionUser() : null;
     if (user && user.name) {
-        document.getElementById('invoiceStaffName').value = `คุณ ${user.name}`;
+        document.getElementById('invoiceStaffName').value = String(user.name).replace(/^คุณ\s+/, '').trim();
     } else {
-        document.getElementById('invoiceStaffName').value = 'คุณ ทดสอบ ระบบ';
+        document.getElementById('invoiceStaffName').value = 'ทดสอบ ระบบ';
     }
 
     // ตั้งค่าเดือนปัจจุบันเป็นค่าเริ่มต้น
@@ -523,7 +523,7 @@ function getInvoiceOptionsFromUI() {
         calcMode: document.getElementById('invoiceCalcMode').value || 'single',
         issueDate: document.getElementById('invoiceIssueDate').value,
         dueDate: document.getElementById('invoiceDueDate').value,
-        staffName: document.getElementById('invoiceStaffName').value || 'เจ้าหน้าที่จัดเก็บรายได้',
+        staffName: (document.getElementById('invoiceStaffName').value || '').replace(/^คุณ\s+/, '').trim() || 'เจ้าหน้าที่จัดเก็บรายได้',
         perPage: parseInt(document.getElementById('invoicePerPage').value || '1', 10)
     };
 }
