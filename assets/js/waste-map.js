@@ -9,6 +9,148 @@ let wasteCanvasRenderer = null;
 let wasteMarkers = [];
 let wasteMarkerLayer = null;
 let unlinkedMarkerLayer = null;
+let wasteLabelLayer = null;
+let wasteLabelPoints = [];
+let wasteShowLabels = true;
+let wasteUseCanvasPoints = false;
+
+function formatMapPointLabel(houseNo, moo) {
+    const h = (houseNo !== undefined && houseNo !== null) ? String(houseNo).trim() : '';
+    const m = (moo !== undefined && moo !== null) ? String(moo).trim() : '';
+    const hasH = h && h !== '-';
+    const hasM = m && m !== '-';
+    if (hasH && hasM) return `${h} ม.${m}`;
+    if (hasH) return h;
+    if (hasM) return `ม.${m}`;
+    return '';
+}
+
+function toggleWasteMapLabels(show) {
+    wasteShowLabels = !!show;
+    if (wasteLabelLayer) wasteLabelLayer.redraw();
+}
+
+function createWasteLabelCanvasLayer() {
+    const LabelCanvasLayer = L.Layer.extend({
+        onAdd: function (map) {
+            this._map = map;
+            this._canvas = L.DomUtil.create('canvas', 'leaflet-zoom-hide waste-label-canvas');
+            this._canvas.style.pointerEvents = 'none';
+            this._canvas.style.position = 'absolute';
+            const pane = map.getPane('tooltipPane') || map.getPane('overlayPane');
+            pane.appendChild(this._canvas);
+
+            map.on('moveend zoomend viewreset resize', this._redraw, this);
+            if (document.fonts && document.fonts.ready) {
+                document.fonts.ready.then(() => this._redraw());
+            }
+            this._redraw();
+        },
+
+        onRemove: function (map) {
+            map.off('moveend zoomend viewreset resize', this._redraw, this);
+            if (this._canvas && this._canvas.parentNode) {
+                this._canvas.parentNode.removeChild(this._canvas);
+            }
+            this._canvas = null;
+            this._map = null;
+        },
+
+        redraw: function () {
+            if (this._map) this._redraw();
+        },
+
+        _redraw: function () {
+            if (!this._map || !this._canvas) return;
+            const map = this._map;
+            const size = map.getSize();
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+            this._canvas.width = Math.max(1, Math.floor(size.x * dpr));
+            this._canvas.height = Math.max(1, Math.floor(size.y * dpr));
+            this._canvas.style.width = size.x + 'px';
+            this._canvas.style.height = size.y + 'px';
+
+            const topLeft = map.containerPointToLayerPoint([0, 0]);
+            L.DomUtil.setPosition(this._canvas, topLeft);
+
+            const ctx = this._canvas.getContext('2d');
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, size.x, size.y);
+
+            if (!wasteShowLabels || !wasteLabelPoints || wasteLabelPoints.length === 0) return;
+
+            const bounds = map.getBounds().pad(0.08);
+            const zoom = map.getZoom();
+
+            const fontSize = zoom >= 18 ? 11.5 : (zoom >= 16 ? 10.5 : 10);
+            ctx.font = `600 ${fontSize}px 'Prompt', 'Sarabun', sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            const placedBoxes = [];
+            const padX = zoom >= 19 ? 2 : (zoom >= 17 ? 4 : 6);
+            const padY = zoom >= 19 ? 1 : (zoom >= 17 ? 3 : 5);
+            const maxLabels = zoom >= 18 ? 600 : (zoom >= 16 ? 260 : 120);
+            let drawn = 0;
+
+            for (let i = 0; i < wasteLabelPoints.length; i++) {
+                if (drawn >= maxLabels) break;
+                const pt = wasteLabelPoints[i];
+                if (!pt.label || !bounds.contains([pt.lat, pt.lng])) continue;
+
+                const p = map.latLngToContainerPoint([pt.lat, pt.lng]);
+                if (p.x < -80 || p.x > size.x + 80 || p.y < -30 || p.y > size.y + 30) continue;
+
+                const textW = ctx.measureText(pt.label).width;
+                const boxW = textW + 8;
+                const boxH = fontSize + 5;
+                const gapAbove = wasteUseCanvasPoints
+                    ? (pt.isUnlinked ? 7 : 9)
+                    : (pt.isUnlinked ? 15 : 17);
+                const bx = p.x - boxW / 2;
+                const by = p.y - gapAbove - boxH;
+
+                let overlaps = false;
+                for (let j = 0; j < placedBoxes.length; j++) {
+                    const b = placedBoxes[j];
+                    if (bx < b.x2 + padX && bx + boxW + padX > b.x1 && by < b.y2 + padY && by + boxH + padY > b.y1) {
+                        overlaps = true;
+                        break;
+                    }
+                }
+                if (overlaps) continue;
+
+                placedBoxes.push({ x1: bx, y1: by, x2: bx + boxW, y2: by + boxH });
+
+                const r = 4;
+                ctx.beginPath();
+                ctx.moveTo(bx + r, by);
+                ctx.lineTo(bx + boxW - r, by);
+                ctx.quadraticCurveTo(bx + boxW, by, bx + boxW, by + r);
+                ctx.lineTo(bx + boxW, by + boxH - r);
+                ctx.quadraticCurveTo(bx + boxW, by + boxH, bx + boxW - r, by + boxH);
+                ctx.lineTo(bx + r, by + boxH);
+                ctx.quadraticCurveTo(bx, by + boxH, bx, by + boxH - r);
+                ctx.lineTo(bx, by + r);
+                ctx.quadraticCurveTo(bx, by, bx + r, by);
+                ctx.closePath();
+
+                ctx.fillStyle = pt.isUnlinked ? 'rgba(241, 245, 249, 0.92)' : 'rgba(255, 255, 255, 0.93)';
+                ctx.fill();
+                ctx.lineWidth = 1.2;
+                ctx.strokeStyle = pt.borderColor || '#334155';
+                ctx.stroke();
+
+                ctx.fillStyle = pt.isUnlinked ? '#475569' : '#0f172a';
+                ctx.fillText(pt.label, p.x, by + boxH / 2 + 0.5);
+
+                drawn++;
+            }
+        }
+    });
+    return new LabelCanvasLayer();
+}
 
 function getCurrentCalendarMonthKey() {
     const now = new Date();
@@ -37,6 +179,7 @@ function initWasteMap(containerId) {
 
     wasteMarkerLayer = L.layerGroup().addTo(wasteMap);
     unlinkedMarkerLayer = L.layerGroup().addTo(wasteMap);
+    wasteLabelLayer = createWasteLabelCanvasLayer().addTo(wasteMap);
     return wasteMap;
 }
 
@@ -155,6 +298,7 @@ function loadWasteMarkers(filterMoo = 'all', filterStatus = 'all', showUnlinked 
     wasteMarkerLayer.clearLayers();
     if (unlinkedMarkerLayer) unlinkedMarkerLayer.clearLayers();
     wasteMarkers = [];
+    wasteLabelPoints = [];
 
     const targetYear = String(filterYear || (typeof getCurrentFiscalYear === 'function' ? getCurrentFiscalYear() : new Date().getFullYear() + 543));
     const targetMonth = filterMonth || getCurrentCalendarMonthKey();
@@ -231,6 +375,7 @@ function loadWasteMarkers(filterMoo = 'all', filterStatus = 'all', showUnlinked 
     }
 
     const useCanvasPoints = (customerPoints.length + unlinkedCandidates.length) > 450;
+    wasteUseCanvasPoints = useCanvasPoints;
 
     let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
     const trackBounds = (lat, lng) => {
@@ -297,17 +442,34 @@ function loadWasteMarkers(filterMoo = 'all', filterStatus = 'all', showUnlinked 
             </div>`;
         };
 
+        const markerHex = getHexForMarkerColor(stInfo.color);
+        const pointLabel = formatMapPointLabel(c.house_no, c.moo);
         const marker = useCanvasPoints
             ? L.circleMarker([coords.lat, coords.lng], {
                 renderer: wasteCanvasRenderer,
                 radius: 6,
-                fillColor: getHexForMarkerColor(stInfo.color),
+                fillColor: markerHex,
                 color: '#ffffff',
                 weight: 1.5,
                 opacity: 1,
                 fillOpacity: 0.92
             }).bindPopup(buildPopup)
             : L.marker([coords.lat, coords.lng], { icon: createColoredIcon(stInfo.color, false) }).bindPopup(buildPopup);
+
+        if (pointLabel) {
+            marker.bindTooltip(pointLabel, {
+                direction: 'top',
+                offset: useCanvasPoints ? [0, -8] : [0, -16],
+                opacity: 0.95
+            });
+            wasteLabelPoints.push({
+                lat: coords.lat,
+                lng: coords.lng,
+                label: pointLabel,
+                borderColor: markerHex,
+                isUnlinked: false
+            });
+        }
 
         wasteMarkers.push({
             marker,
@@ -340,6 +502,7 @@ function loadWasteMarkers(filterMoo = 'all', filterStatus = 'all', showUnlinked 
             </div>
         </div>`;
 
+        const pointLabel = formatMapPointLabel(loc.house_no, loc.moo);
         const marker = useCanvasPoints
             ? L.circleMarker([lat, lng], {
                 renderer: wasteCanvasRenderer,
@@ -351,6 +514,21 @@ function loadWasteMarkers(filterMoo = 'all', filterStatus = 'all', showUnlinked 
                 fillOpacity: 0.75
             }).bindPopup(buildUnlinkedPopup)
             : L.marker([lat, lng], { icon: createColoredIcon('gray', true) }).bindPopup(buildUnlinkedPopup);
+
+        if (pointLabel) {
+            marker.bindTooltip(pointLabel, {
+                direction: 'top',
+                offset: useCanvasPoints ? [0, -6] : [0, -14],
+                opacity: 0.95
+            });
+            wasteLabelPoints.push({
+                lat,
+                lng,
+                label: pointLabel,
+                borderColor: '#64748b',
+                isUnlinked: true
+            });
+        }
 
         wasteMarkers.push({
             marker,
@@ -375,6 +553,7 @@ function loadWasteMarkers(filterMoo = 'all', filterStatus = 'all', showUnlinked 
     if (wasteMarkers.length > 0 && wasteMap && isFinite(minLat)) {
         wasteMap.fitBounds([[minLat, minLng], [maxLat, maxLng]], { padding: [30, 30], maxZoom: 17 });
     }
+    if (wasteLabelLayer) wasteLabelLayer.redraw();
 }
 
 function focusCustomerOnMapById(customerId) {
