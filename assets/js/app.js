@@ -366,8 +366,12 @@ function buildSidebar(activeKey) {
 
     sidebar.innerHTML = `
         <div class="sidebar-header d-flex flex-column align-items-center text-center">
-            <img id="sidebar-org-logo" src="${logoUrl}"
-                 alt="PEDPAY (เป็ดเปย์)" style="max-height:60px; border-radius: 12px; margin-bottom: 0.75rem;">
+            <div class="d-flex align-items-center justify-content-center gap-2" style="margin-bottom: 0.75rem;">
+                <img id="sidebar-org-logo" src="${logoUrl}"
+                     alt="โลโก้เทศบาล" style="height:56px; width:auto; max-width:65px; border-radius: 12px; object-fit: contain;">
+                <img src="assets/img/pedpay-logo.png"
+                     alt="PEDPAY (เป็ดเปย์)" style="height:56px; width:auto; max-width:110px; border-radius: 10px; background: #fff; padding: 3px 6px; object-fit: contain; box-shadow: 0 4px 10px rgba(0,0,0,0.25);">
+            </div>
             <h6 class="fw-bold mb-1">PEDPAY (เป็ดเปย์)</h6>
             <small id="sidebar-org-name" class="fw-semibold mt-1 d-block" style="color: #60a5fa; font-size: 0.75rem; line-height: 1.2;">${orgName}</small>
             <small id="sidebar-role-label" class="opacity-75 mt-1">กำลังโหลด...</small>
